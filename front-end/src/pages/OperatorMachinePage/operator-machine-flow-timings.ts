@@ -10,18 +10,18 @@ import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-mach
  * dos horários gravados nas tarefas. `null` = etapa sem cronômetro (evento
  * pontual, como «Aviso» ou «Entrega na máquina»).
  *
- * A virada entre montagem/preparo e «Aguardando transporte» é `transportReadyAt`
- * (pallet pronto E máquina em ABASTECER), não `preparedAt`: se a máquina ainda está
- * em TRABALHANDO, o tempo continua contando na montagem.
+ * Montagem vai até `preparedAt`; «Aguardando liberação» de `preparedAt` até
+ * `transportReadyAt` (máquina em ABASTECER); daí «Aguardando transporte».
  */
 function span(start: string | null | undefined, end: string | null | undefined): StepTiming {
   return { start: start ?? null, end: end ?? null };
 }
 
-/** Preparo no recebimento → Aguardando transporte → A caminho → Entrega. */
+/** Preparo → Aguardando liberação → Aguardando transporte → A caminho → Entrega. */
 export function deliveryFlowStepTimings(task: DeliveryTaskListItem): StepTiming[] {
   return [
-    span(task.supplyAcceptedAt ?? task.createdAt, task.transportReadyAt),
+    span(task.supplyAcceptedAt ?? task.createdAt, task.preparedAt),
+    span(task.preparedAt, task.transportReadyAt),
     span(task.transportReadyAt, task.assignedAt),
     span(task.assignedAt, task.completedAt),
     null,
@@ -37,16 +37,18 @@ export function pickupFlowStepTimings(task: PickupTaskListItem): StepTiming[] {
   ];
 }
 
-/** Aviso → Montagem → Aguardando transporte → A caminho → Entrega. */
+/** Aviso → Montagem → Aguardando liberação → Aguardando transporte → A caminho → Entrega. */
 export function supplyOnlyFlowStepTimings(
   supply: OperatorMachineSupplyRequestListItem,
   delivery: DeliveryTaskListItem | null,
 ): StepTiming[] {
+  const preparedAt = delivery?.preparedAt ?? supply.deliveryTask?.preparedAt ?? null;
   const readyAt =
     delivery?.transportReadyAt ?? supply.deliveryTask?.transportReadyAt ?? null;
   return [
     null,
-    span(supply.createdAt, readyAt),
+    span(supply.createdAt, preparedAt),
+    span(preparedAt, readyAt),
     span(readyAt, delivery?.assignedAt),
     span(delivery?.assignedAt, delivery?.completedAt),
     null,
@@ -54,18 +56,20 @@ export function supplyOnlyFlowStepTimings(
 }
 
 /**
- * Montagem do pallet (até a máquina em ABASTECER) → Aguardando transporte →
- * A caminho → Entrega → Retirada (logo após a entrega) → Expedição.
+ * Montagem → Aguardando liberação → Aguardando transporte → A caminho → Entrega →
+ * Retirada (logo após a entrega) → Expedição.
  */
 export function pickupWithReplenishmentFlowStepTimings(
   supply: OperatorMachineSupplyRequestListItem | null,
   delivery: DeliveryTaskListItem | null,
   pickup: PickupTaskListItem,
 ): StepTiming[] {
+  const preparedAt = delivery?.preparedAt ?? supply?.deliveryTask?.preparedAt ?? null;
   const readyAt =
     delivery?.transportReadyAt ?? supply?.deliveryTask?.transportReadyAt ?? null;
   return [
-    span(supply?.createdAt ?? pickup.createdAt, readyAt),
+    span(supply?.createdAt ?? pickup.createdAt, preparedAt),
+    span(preparedAt, readyAt),
     span(readyAt, delivery?.assignedAt),
     span(delivery?.assignedAt, delivery?.completedAt),
     null,

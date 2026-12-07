@@ -32,6 +32,7 @@ export const PICKUP_FLOW_STEPS = [
 /** Entrega à máquina (visão do operador). */
 export const DELIVERY_FLOW_STEPS = [
   { key: 'supply', title: 'Preparo no recebimento' },
+  { key: 'release', title: 'Aguardando liberação' },
   { key: 'awaiting', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho...' },
   { key: 'delivering', title: 'Entrega na máquina' },
@@ -74,9 +75,9 @@ export function deliveryTaskDrivingMachineUi(
 
 /**
  * Pallet pronto no recebimento, mas a máquina de destino ainda está em
- * TRABALHANDO: o transporte não pode acatar. A etapa de montagem/preparo segue
- * ativa até `transportReadyAt` (máquina em ABASTECER); só então começa
- * «Aguardando transporte».
+ * TRABALHANDO: o transporte não pode acatar. Etapa «Aguardando liberação» até
+ * `transportReadyAt` (máquina em ABASTECER); só então começa «Aguardando
+ * transporte».
  */
 export function isPreparedAwaitingMachineRelease(
   task: { status: string; preparedAt: string | null; transportReadyAt?: string | null } | null | undefined,
@@ -87,7 +88,7 @@ export function isPreparedAwaitingMachineRelease(
 }
 
 export const AWAITING_MACHINE_RELEASE_HEADLINE =
-  'Pallet pronto no recebimento — aguardando a máquina passar para «Abastecer».';
+  'Pallet pronto no recebimento';
 
 /** Entrega aceita pelo abastecimento, pallet pronto no recebimento, aguardando transporte. */
 export function hasPalletAtReceiving(
@@ -317,23 +318,28 @@ export function deriveDeliveryFlowPhaseFromTask(
 export function deliveryFlowStepStatusesFromTask(
   task: DeliveryTaskListItem | null,
 ): FlowStepStatus[] {
-  const pending4: FlowStepStatus[] = [
+  const pending5: FlowStepStatus[] = [
+    'pending',
     'pending',
     'pending',
     'pending',
     'pending',
   ];
-  if (!task) return pending4;
-  if (task.status === 'COMPLETED') return ['done', 'done', 'done', 'done'];
+  if (!task) return pending5;
+  if (task.status === 'COMPLETED') {
+    return ['done', 'done', 'done', 'done', 'done'];
+  }
   if (task.status === 'ASSIGNED' || task.status === 'IN_PROGRESS') {
-    return ['done', 'done', 'active', 'pending'];
+    return ['done', 'done', 'done', 'active', 'pending'];
   }
   if (isPreparedAwaitingMachineRelease(task)) {
-    return ['active', 'pending', 'pending', 'pending'];
+    return ['done', 'active', 'pending', 'pending', 'pending'];
   }
-  if (task.preparedAt) return ['done', 'active', 'pending', 'pending'];
-  if (task.acceptedBySupply) return ['active', 'pending', 'pending', 'pending'];
-  return pending4;
+  if (task.preparedAt) return ['done', 'done', 'active', 'pending', 'pending'];
+  if (task.acceptedBySupply) {
+    return ['active', 'pending', 'pending', 'pending', 'pending'];
+  }
+  return pending5;
 }
 
 export function deliveryFlowHeadline(
@@ -424,6 +430,7 @@ export function supplyFlowHeadline(
 export const SUPPLY_ONLY_FLOW_STEPS = [
   { key: 'notice', title: 'Aviso ao abastecimento' },
   { key: 'assembly', title: 'Montagem do pallet' },
+  { key: 'release', title: 'Aguardando liberação' },
   { key: 'awaiting', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho...' },
   { key: 'delivery', title: 'Entrega na máquina' },
@@ -433,6 +440,7 @@ export const SUPPLY_ONLY_FLOW_STEPS = [
 export const NEXT_PALLET_FLOW_STEPS = [
   { key: 'supply', title: 'Aguardando abastecimento' },
   { key: 'prepare', title: 'Preparo do pallet no recebimento' },
+  { key: 'release', title: 'Aguardando liberação' },
   { key: 'awaiting', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho...' },
   { key: 'deliver', title: 'Entrega na máquina' },
@@ -440,12 +448,13 @@ export const NEXT_PALLET_FLOW_STEPS = [
 
 /** Retirada + abastecimento: próximo prisma e depois retirada. */
 /**
- * «Montagem do pallet» cobre montagem/preparo do pallet e segue até a
- * máquina estar em ABASTECER (`transportReadyAt`); então vai direto para
- * «Aguardando transporte».
+ * «Montagem do pallet» até o pallet ficar pronto (`preparedAt`); «Aguardando
+ * liberação» enquanto a máquina ainda está em TRABALHANDO;
+ * «Aguardando transporte» a partir de `transportReadyAt` (máquina em ABASTECER).
  */
 export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS = [
   { key: 'supply', title: 'Montagem do pallet' },
+  { key: 'release', title: 'Aguardando liberação' },
   { key: 'awaiting-deliver', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho...' },
   { key: 'deliver', title: 'Entrega na máquina' },
@@ -456,6 +465,7 @@ export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS = [
 /** Mesmas chaves de `PICKUP_WITH_REPLENISHMENT_FLOW_STEPS`, títulos curtos (monitor TV). */
 export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS_TV = [
   { key: 'supply', title: 'Montagem do pallet' },
+  { key: 'release', title: 'Aguard. liberação' },
   { key: 'awaiting-deliver', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho' },
   { key: 'deliver', title: 'Entrega' },
@@ -469,33 +479,30 @@ type ReplenishmentDeliveryStatuses = [
   FlowStepStatus,
   FlowStepStatus,
   FlowStepStatus,
+  FlowStepStatus,
 ];
 
-/** Abastecimento → preparo → aguardando → a caminho → entrega na máquina. */
+/** Abastecimento → preparo → liberação → aguardando → a caminho → entrega na máquina. */
 function replenishmentDeliveryPhaseStatuses(
   openSupply: OperatorMachineSupplyRequestListItem | null,
   delivery: DeliveryTaskListItem | null,
 ): ReplenishmentDeliveryStatuses {
-  if (openSupply?.status === 'OPEN' && !delivery) {
-    return ['active', 'pending', 'pending', 'pending', 'pending'];
+  const p: FlowStepStatus = 'pending';
+  const d: FlowStepStatus = 'done';
+  const a: FlowStepStatus = 'active';
+  if (!delivery || (openSupply?.status === 'OPEN' && !delivery)) {
+    return [a, p, p, p, p, p];
   }
-  if (!delivery) return ['active', 'pending', 'pending', 'pending', 'pending'];
-  if (delivery.status === 'COMPLETED') {
-    return ['done', 'done', 'done', 'done', 'done'];
-  }
+  if (delivery.status === 'COMPLETED') return [d, d, d, d, d, d];
   if (delivery.status === 'ASSIGNED' || delivery.status === 'IN_PROGRESS') {
-    return ['done', 'done', 'done', 'active', 'pending'];
+    return [d, d, d, d, a, p];
   }
-  if (isPreparedAwaitingMachineRelease(delivery)) {
-    return ['done', 'active', 'pending', 'pending', 'pending'];
-  }
+  if (isPreparedAwaitingMachineRelease(delivery)) return [d, d, a, p, p, p];
   if (delivery.preparedAt && delivery.status === 'CREATED') {
-    return ['done', 'done', 'active', 'pending', 'pending'];
+    return [d, d, d, a, p, p];
   }
-  if (delivery.acceptedBySupply) {
-    return ['done', 'active', 'pending', 'pending', 'pending'];
-  }
-  return ['active', 'pending', 'pending', 'pending', 'pending'];
+  if (delivery.acceptedBySupply) return [d, a, p, p, p, p];
+  return [a, p, p, p, p, p];
 }
 
 function supplyOnlyPhaseStatuses(
@@ -504,31 +511,31 @@ function supplyOnlyPhaseStatuses(
 ): FlowStepStatus[] {
   if (!supply || supply.status !== 'OPEN') {
     if (!delivery) {
-      return ['pending', 'pending', 'pending', 'pending', 'pending'];
+      return ['pending', 'pending', 'pending', 'pending', 'pending', 'pending'];
     }
-    const [, prepare, awaiting, onTheWay, deliver] =
+    const [, prepare, release, awaiting, onTheWay, deliver] =
       replenishmentDeliveryPhaseStatuses(null, delivery);
-    return ['done', prepare, awaiting, onTheWay, deliver];
+    return ['done', prepare, release, awaiting, onTheWay, deliver];
   }
   if (!delivery) {
-    return ['done', 'active', 'pending', 'pending', 'pending'];
+    return ['done', 'active', 'pending', 'pending', 'pending', 'pending'];
   }
-  const [, prepare, awaiting, onTheWay, deliver] =
+  const [, prepare, release, awaiting, onTheWay, deliver] =
     replenishmentDeliveryPhaseStatuses(supply, delivery);
-  return ['done', prepare, awaiting, onTheWay, deliver];
+  return ['done', prepare, release, awaiting, onTheWay, deliver];
 }
 
 /**
  * Etapa atualmente ativa (1-based) do fluxo único de retirada + abastecimento.
  *
- * O fluxo é SEQUENCIAL: primeiro a entrega do próximo pallet (etapas 1–4) e
- * depois a retirada do pallet atual (etapas 5–6). Na solicitação em conjunto o
+ * O fluxo é SEQUENCIAL: primeiro a entrega do próximo pallet (etapas 1–5) e
+ * depois a retirada do pallet atual (etapas 6–7). Na solicitação em conjunto o
  * mesmo transporte já faz a retirada logo após a entrega, então não há etapa
  * «Aguardando retirada».
  *
- * 1 Montagem do pallet (montagem/preparo até a máquina estar em ABASTECER) ·
- * 2 Aguardando transporte · 3 A caminho... · 4 Entrega na máquina ·
- * 5 Retirada em curso · 6 Expedição
+ * 1 Montagem do pallet · 2 Aguardando liberação (pallet pronto, máquina em
+ * TRABALHANDO) · 3 Aguardando transporte (máquina em ABASTECER) · 4 A caminho... ·
+ * 5 Entrega na máquina · 6 Retirada em curso · 7 Expedição
  */
 export function replenishmentPickupActiveStep(
   openSupply: OperatorMachineSupplyRequestListItem | null,
@@ -540,20 +547,24 @@ export function replenishmentPickupActiveStep(
   const effectiveStatus = delivery?.status ?? nested?.status ?? null;
   const effectiveReadyAt =
     delivery?.transportReadyAt ?? nested?.transportReadyAt ?? null;
+  const effectivePreparedAt =
+    delivery?.preparedAt ?? nested?.preparedAt ?? null;
 
   if (effectiveStatus !== 'COMPLETED') {
     if (effectiveStatus === 'ASSIGNED' || effectiveStatus === 'IN_PROGRESS') {
-      return 3;
+      return 4;
     }
     // Pallet pronto E máquina em ABASTECER → transporte pode acatar.
-    if (effectiveStatus === 'CREATED' && effectiveReadyAt) return 2;
-    // Sem entrega, em preparo ou pronto com a máquina ainda em TRABALHANDO.
+    if (effectiveStatus === 'CREATED' && effectiveReadyAt) return 3;
+    // Pallet pronto, máquina ainda em TRABALHANDO → aguardando liberação.
+    if (effectiveStatus === 'CREATED' && effectivePreparedAt) return 2;
+    // Sem entrega ou em montagem.
     return 1;
   }
 
   // Entrega concluída: a retirada já está em curso até a expedição.
-  if (pickup.status === 'COMPLETED') return 7;
-  return 5;
+  if (pickup.status === 'COMPLETED') return 8;
+  return 6;
 }
 
 export function pickupWithReplenishmentFlowStepStatuses(
@@ -582,9 +593,6 @@ export function pickupWithReplenishmentFlowHeadline(
   );
   if (statuses[0] === 'active') {
     const effective = delivery ?? openSupply?.deliveryTask ?? null;
-    if (isPreparedAwaitingMachineRelease(effective)) {
-      return AWAITING_MACHINE_RELEASE_HEADLINE;
-    }
     if (effective?.acceptedBySupply) {
       return 'O abastecimento registrou a entrega — pallet em preparo no recebimento.';
     }
@@ -599,6 +607,7 @@ export function pickupWithReplenishmentFlowHeadline(
 
   const messages = [
     'Aguardando o abastecimento montar o próximo pallet.',
+    AWAITING_MACHINE_RELEASE_HEADLINE,
     'Pallet pronto — aguardando o transporte buscar no recebimento.',
     'O transporte está a caminho da máquina com o próximo pallet.',
     'Pallet entregue na máquina.',

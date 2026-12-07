@@ -112,6 +112,8 @@ function StepTimer({
         : NaN
       : now;
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  // Etapa que passou direto (ex.: máquina já em ABASTECER): sem «00:00».
+  if (status === 'done' && end - start < 1000) return null;
 
   return (
     <span
