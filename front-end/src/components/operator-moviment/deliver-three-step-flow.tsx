@@ -2,9 +2,20 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { routeFlowStepLucideIcon } from '@/components/operator-moviment/route-flow-icons';
 import type { RouteFlowStepId } from '@/components/operator-moviment/route-flow-icons';
 import { type RouteFlowDetailItem } from '@/components/operator-moviment/route-flow-step-details';
+import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
+import {
+  formatReplenishmentMovementCubeDisplay,
+  isPrismaCubeCode,
+} from '@/constants/operator-machine-replenishment';
 import { cn } from '@/lib/utils';
 import { formatMachineMetaLine } from '@/utils/machine-display';
-import { AlertTriangle, Box, Road, Truck } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Road,
+  Truck,
+} from 'lucide-react';
 import { Button } from '@/components/ui/brand-button';
 
 export function DeliverFlowCriticalBadge({
@@ -35,20 +46,40 @@ export function DeliverFlowDeferBanner({ children }: { children: ReactNode }) {
 
 export function DeliverFlowActivitySubtitle({
   children,
-  start,
-  end,
+  start: startProp,
+  end: endProp,
+  cube,
+  machine,
   typography = 'default',
 }: {
   children: ReactNode;
-  /** Conteúdo alinhado ao início (ex.: nome da máquina). Com `start`, `children` fica centralizado na linha. */
+  /**
+   * Cubo do prisma: vai ao canto superior esquerdo e a máquina (`machine`) ao
+   * direito. Sem cubo (ex.: retirada), a máquina ocupa o canto esquerdo e
+   * `end` fica à direita.
+   */
+  cube?: string;
+  /** Máquina de destino; com ela, `start` é ignorado. */
+  machine?: DeliverFlowMachineInfoData;
+  /** Conteúdo alinhado ao início (ex.: cubo do prisma). Com `start` ou `end`, `children` fica centralizado na linha. */
   start?: ReactNode;
-  /** Conteúdo alinhado ao fim (ex.: horário da solicitação). */
+  /** Conteúdo alinhado ao fim (ex.: máquina de destino e horário). */
   end?: ReactNode;
   typography?: ActivityTypography;
 }) {
   const large = typography === 'large';
+  let start = startProp;
+  let end = endProp;
+  if (machine) {
+    if (cube) {
+      start = <DeliverFlowCubeHighlight cube={cube} />;
+      end = <DeliverFlowMachineInfo {...machine} footer={endProp} />;
+    } else {
+      start = <DeliverFlowMachineInfo {...machine} align="start" />;
+    }
+  }
 
-  if (start != null) {
+  if (start != null || end != null) {
     return (
       <div
         className={cn(
@@ -58,7 +89,7 @@ export function DeliverFlowActivitySubtitle({
             : 'text-[11px] phone-landscape:text-sm sm:text-xs lg:text-sm xl:text-base',
         )}
       >
-        <div className="min-w-0 justify-self-start">{start}</div>
+        <div className="min-w-0 justify-self-start">{start ?? null}</div>
         <div className="shrink-0 justify-self-center px-0.5">{children}</div>
         <div className="min-w-0 justify-self-end text-right">{end ?? null}</div>
       </div>
@@ -72,14 +103,64 @@ export function DeliverFlowActivitySubtitle({
   );
 }
 
-export function DeliverFlowMachineCubeHighlight({
-  machineName,
-  assetNumber,
-  pillar,
-  machineStreet,
-  cube,
-  typography = 'default',
+/** Tipo da atividade no centro do cabeçalho, com a seta verde (entrega) ou vermelha (retirada). */
+export function DeliverFlowActivityKindLabel({
+  kind,
+  children,
 }: {
+  kind: 'deliver' | 'pickup';
+  children: ReactNode;
+}) {
+  const Arrow = kind === 'deliver' ? ArrowUpRight : ArrowDownLeft;
+  return (
+    <span className="inline-flex items-center gap-1 font-semibold normal-case text-zinc-700">
+      {children}
+      <Arrow
+        className={cn(
+          'size-4 shrink-0 rounded-full phone-landscape:size-3 lg:size-5 xl:size-6',
+          kind === 'deliver' ? 'bg-green-200' : 'bg-red-200',
+        )}
+        aria-hidden
+      />
+    </span>
+  );
+}
+
+const HEADER_HIGHLIGHT_TEXT =
+  'text-sm phone-landscape:text-base md:text-xl lg:text-2xl xl:text-3xl';
+
+/** Canto superior esquerdo do card: cubo do prisma com o valor ao lado, em destaque. */
+function DeliverFlowCubeHighlight({ cube }: { cube?: string }) {
+  if (!cube) return null;
+  const display = formatReplenishmentMovementCubeDisplay(cube).trim();
+
+  return (
+    <div
+      className={cn(
+        'inline-flex min-w-0 max-w-full items-center gap-1.5 md:gap-2',
+        HEADER_HIGHLIGHT_TEXT,
+      )}
+    >
+      {/* valor que não é código (ex.: «A definir») já vira texto no PrismaCube */}
+      <PrismaCube
+        value={cube}
+        className="h-10 w-auto phone-landscape:h-8 md:h-11 lg:h-12 xl:h-14"
+      />
+      {isPrismaCubeCode(display) ? (
+        <span className="truncate font-bold uppercase tracking-wide text-brand">
+          {display}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Máquina de destino (rua, nome, patrimônio e pilar) no cabeçalho do card:
+ * canto direito quando há cubo, esquerdo quando não há. `footer` entra abaixo
+ * (ex.: horário da solicitação).
+ */
+export interface DeliverFlowMachineInfoData {
   machineName?: string;
   assetNumber?: string | null;
   pillar?: string | null;
@@ -87,97 +168,60 @@ export function DeliverFlowMachineCubeHighlight({
     name: string;
     machineStreetColor: string;
   } | null;
-  cube?: string;
-  typography?: ActivityTypography;
+}
+
+function DeliverFlowMachineInfo({
+  machineName,
+  assetNumber,
+  pillar,
+  machineStreet,
+  footer,
+  align = 'end',
+}: DeliverFlowMachineInfoData & {
+  footer?: ReactNode;
+  /** `end`: canto direito (padrão); `start`: canto esquerdo. */
+  align?: 'start' | 'end';
 }) {
-  const large = typography === 'large';
   const streetName = machineStreet?.name?.trim();
   const streetColor = machineStreet?.machineStreetColor?.trim();
+  const machineMeta = formatMachineMetaLine({ assetNumber, pillar });
 
-  if (
-    !machineName &&
-    !cube &&
-    !streetName &&
-    !formatMachineMetaLine({ assetNumber, pillar })
-  ) {
+  if (!machineName && !streetName && !machineMeta && footer == null) {
     return null;
   }
-
-  const machineMeta = formatMachineMetaLine({ assetNumber, pillar });
 
   return (
     <div
       className={cn(
-        'inline-flex min-w-0 max-w-full flex-col items-start gap-0.5',
-        large
-          ? 'text-sm phone-landscape:text-base md:text-xl lg:text-2xl xl:text-3xl'
-          : 'text-sm phone-landscape:text-base md:text-xl lg:text-2xl xl:text-3xl',
+        'inline-flex min-w-0 max-w-full flex-col gap-0.5',
+        align === 'end' ? 'items-end text-right' : 'items-start text-left',
+        HEADER_HIGHLIGHT_TEXT,
       )}
     >
       {streetName ? (
         <span
-          className={cn(
-            'inline-flex max-w-full items-center gap-1 font-semibold normal-case tracking-normal',
-            large
-              ? 'text-[0.7rem] phone-landscape:text-xs md:text-sm'
-              : 'text-[0.7rem] phone-landscape:text-xs md:text-sm',
-          )}
+          className="inline-flex max-w-full items-center gap-1 text-[0.7rem] font-semibold normal-case tracking-normal phone-landscape:text-xs md:text-sm"
           style={streetColor ? { color: streetColor } : undefined}
         >
           <Road
             strokeWidth={2.5}
-            className={cn(
-              'shrink-0',
-              large
-                ? 'size-3.5 phone-landscape:size-4 md:size-4'
-                : 'size-3.5 phone-landscape:size-4 md:size-4',
-            )}
+            className="size-3.5 shrink-0 phone-landscape:size-4 md:size-4"
             aria-hidden
           />
           <span className="truncate">{streetName}</span>
         </span>
       ) : null}
-      <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        {machineName ? (
-          <span className="truncate font-bold uppercase tracking-wide text-brand">
-            {machineName}
-          </span>
-        ) : null}
-        {cube ? (
-          <>
-            {machineName ? (
-              <span className="shrink-0 font-normal text-zinc-400" aria-hidden>
-                -
-              </span>
-            ) : null}
-            <div className="inline-flex items-center gap-1 rounded-lg border border-brand/35 bg-brand/15 px-1.5 py-0.5 font-bold text-brand shadow-sm phone-landscape:px-1 md:gap-1.5 md:px-2 md:py-0.5">
-              <Box
-                strokeWidth={2.75}
-                className={cn(
-                  'shrink-0 text-brand',
-                  large
-                    ? 'size-3.5 phone-landscape:size-4 md:size-5 lg:size-6 xl:size-7'
-                    : 'size-3.5 phone-landscape:size-4 md:size-5 lg:size-6 xl:size-7',
-                )}
-                aria-hidden
-              />
-              <span className="tracking-widest">{cube}</span>
-            </div>
-          </>
-        ) : null}
-      </div>
+      {machineName ? (
+        <span className="max-w-full truncate font-bold uppercase tracking-wide text-brand">
+          {machineName}
+        </span>
+      ) : null}
       {machineMeta ? (
-        <span
-          className={cn(
-            'max-w-full truncate font-medium normal-case tracking-normal text-zinc-500',
-            large
-              ? 'text-[0.65rem] phone-landscape:text-xs md:text-sm'
-              : 'text-[0.65rem] phone-landscape:text-xs md:text-sm',
-          )}
-        >
+        <span className="max-w-full truncate text-[0.65rem] font-medium normal-case tracking-normal text-zinc-500 phone-landscape:text-xs md:text-sm">
           {machineMeta}
         </span>
       ) : null}
+      {footer}
     </div>
   );
 }
@@ -308,8 +352,6 @@ interface LandscapeFlowMetrics {
   labelMaxRem: number;
   gapCqh: number;
   gapCqw: number;
-  cubeIconCqh: number;
-  cubeIconCqw: number;
   cubeTextCqh: number;
   cubeTextCqw: number;
 }
@@ -329,8 +371,6 @@ function landscapeFlowMetricsBase(stepCount: number): LandscapeFlowMetrics {
       labelMaxRem: 1.125,
       gapCqh: 6,
       gapCqw: 3,
-      cubeIconCqh: 9,
-      cubeIconCqw: 4.5,
       cubeTextCqh: 8.5,
       cubeTextCqw: 4.2,
     };
@@ -350,8 +390,6 @@ function landscapeFlowMetricsBase(stepCount: number): LandscapeFlowMetrics {
       labelMaxRem: 1.0625,
       gapCqh: 5,
       gapCqw: 2.5,
-      cubeIconCqh: 8,
-      cubeIconCqw: 4,
       cubeTextCqh: 7.5,
       cubeTextCqw: 3.8,
     };
@@ -370,8 +408,6 @@ function landscapeFlowMetricsBase(stepCount: number): LandscapeFlowMetrics {
     labelMaxRem: 1,
     gapCqh: 4.5,
     gapCqw: 2.2,
-    cubeIconCqh: 7.5,
-    cubeIconCqw: 3.8,
     cubeTextCqh: 7,
     cubeTextCqw: 3.5,
   };
@@ -401,8 +437,6 @@ function landscapeFlowMetrics(
     labelMaxRem: base.labelMaxRem * labelScale,
     gapCqh: base.gapCqh,
     gapCqw: base.gapCqw,
-    cubeIconCqh: base.cubeIconCqh * labelScale,
-    cubeIconCqw: base.cubeIconCqw * labelScale,
     cubeTextCqh: base.cubeTextCqh * labelScale,
     cubeTextCqw: base.cubeTextCqw * labelScale,
   };
@@ -484,26 +518,6 @@ function landscapeGapStyle(
 ): CSSProperties {
   const m = landscapeFlowMetrics(stepCount, typography);
   return { gap: cqClamp(0.2, m.gapCqh, m.gapCqw, 0.625) };
-}
-
-function landscapeCubeIconStyle(
-  stepCount: number,
-  typography: ActivityTypography = 'default',
-): CSSProperties {
-  const m = landscapeFlowMetrics(stepCount, typography);
-  const size = cqClamp(0.75, m.cubeIconCqh, m.cubeIconCqw, 1.125);
-  return { width: size, height: size };
-}
-
-function landscapeCubeTextStyle(
-  stepCount: number,
-  typography: ActivityTypography = 'default',
-): CSSProperties {
-  const m = landscapeFlowMetrics(stepCount, typography);
-  const maxRem = typography === 'large' ? 1.25 : 1;
-  return {
-    fontSize: cqClamp(0.6875, m.cubeTextCqh, m.cubeTextCqw, maxRem),
-  };
 }
 
 function FlowStepDotConnector({
@@ -604,20 +618,20 @@ function FlowStepIconRing({
 function FlowStepColumn({
   step,
   gridColumn,
-  cube,
   size = 'default',
   fillHeight = false,
   stepCount = 3,
   activityTypography = 'default',
+  blinkBadge = false,
 }: {
   step: DeliverFlowStepConfig;
   gridColumn?: number;
   detailLayout?: 'row' | 'stacked';
-  cube?: string;
   size?: FlowStepSize;
   fillHeight?: boolean;
   stepCount?: number;
   activityTypography?: ActivityTypography;
+  blinkBadge?: boolean;
 }) {
   const micro = size === 'micro';
   const landscape = micro && fillHeight;
@@ -643,6 +657,7 @@ function FlowStepColumn({
         <span
           className={cn(
             'bg-zinc-900 font-bold text-white',
+            blinkBadge && 'step-badge-blink',
             !landscape &&
               'flex shrink-0 items-center justify-center rounded-full',
             !landscape &&
@@ -695,40 +710,6 @@ function FlowStepColumn({
         >
           {step.label}
         </p>
-        {step.stepId === 'receiving' && cube ? (
-          <div className="flex items-center gap-0.5">
-            <Box
-              className={cn(
-                'text-brand',
-                !landscape && micro && !fillHeight && 'size-3',
-                !landscape && !micro && 'size-4 lg:size-5 xl:size-6',
-              )}
-              style={
-                landscape
-                  ? landscapeCubeIconStyle(stepCount, activityTypography)
-                  : undefined
-              }
-              aria-hidden
-            />
-            <span
-              className={cn(
-                'font-bold tracking-widest text-brand',
-                !landscape &&
-                  micro &&
-                  !fillHeight &&
-                  'text-xs phone-landscape:text-sm',
-                !landscape && !micro && 'text-xl lg:text-2xl xl:text-3xl',
-              )}
-              style={
-                landscape
-                  ? landscapeCubeTextStyle(stepCount, activityTypography)
-                  : undefined
-              }
-            >
-              {cube}
-            </span>
-          </div>
-        ) : null}
       </div>
     </div>
   );
@@ -737,13 +718,13 @@ function FlowStepColumn({
 function FlowStepVerticalRow({
   step,
   isLast,
-  cube,
   activityTypography = 'default',
+  blinkBadge = false,
 }: {
   step: DeliverFlowStepConfig;
   isLast: boolean;
-  cube?: string;
   activityTypography?: ActivityTypography;
+  blinkBadge?: boolean;
 }) {
   const large = activityTypography === 'large';
 
@@ -753,6 +734,7 @@ function FlowStepVerticalRow({
         <span
           className={cn(
             'flex shrink-0 items-center justify-center rounded-full bg-zinc-900 font-bold text-white',
+            blinkBadge && 'step-badge-blink',
             large ? 'size-9 text-base' : 'size-8 text-sm',
           )}
           aria-label={`Etapa ${step.stepNumber}`}
@@ -778,22 +760,6 @@ function FlowStepVerticalRow({
             >
               {step.label}
             </p>
-            {step.stepId === 'receiving' && cube ? (
-              <div className="mt-1 flex items-center gap-1">
-                <Box
-                  className={cn('text-brand', large ? 'size-5' : 'size-4')}
-                  aria-hidden
-                />
-                <span
-                  className={cn(
-                    'font-bold tracking-widest text-brand',
-                    large ? 'text-2xl' : 'text-xl',
-                  )}
-                >
-                  {cube}
-                </span>
-              </div>
-            ) : null}
           </div>
         </div>
       </div>
@@ -803,12 +769,12 @@ function FlowStepVerticalRow({
 
 function DeliverThreeStepFlowVertical({
   steps,
-  cube,
   activityTypography = 'default',
+  blinkStepBadges = false,
 }: {
   steps: DeliverFlowStepConfig[];
-  cube?: string;
   activityTypography?: ActivityTypography;
+  blinkStepBadges?: boolean;
 }) {
   return (
     <ol className="m-0 list-none space-y-0 p-0">
@@ -817,8 +783,8 @@ function DeliverThreeStepFlowVertical({
           <FlowStepVerticalRow
             step={step}
             isLast={index === steps.length - 1}
-            cube={cube}
             activityTypography={activityTypography}
+            blinkBadge={blinkStepBadges}
           />
         </li>
       ))}
@@ -828,20 +794,19 @@ function DeliverThreeStepFlowVertical({
 
 function DeliverThreeStepFlowHorizontal({
   steps,
-  cube,
   size = 'default',
   fillHeight = false,
   activityTypography = 'default',
+  blinkStepBadges = false,
 }: {
   steps: DeliverFlowStepConfig[];
-  cube?: string;
   size?: FlowStepSize;
   fillHeight?: boolean;
   activityTypography?: ActivityTypography;
+  blinkStepBadges?: boolean;
 }) {
   const micro = size === 'micro';
   const gridColumns = buildFlowGridColumns(steps.length, micro, fillHeight);
-
   return (
     <div
       className={cn(
@@ -874,11 +839,11 @@ function DeliverThreeStepFlowHorizontal({
                 step={step}
                 gridColumn={circleColumn}
                 detailLayout="stacked"
-                cube={cube}
                 size={size}
                 fillHeight={fillHeight}
                 stepCount={steps.length}
                 activityTypography={activityTypography}
+                blinkBadge={blinkStepBadges}
               />
             </Fragment>
           );
@@ -890,24 +855,25 @@ function DeliverThreeStepFlowHorizontal({
 
 export function DeliverThreeStepFlow({
   steps,
-  cube,
   landscapeFillHeight = true,
   activityTypography = 'default',
+  blinkStepBadges = false,
 }: {
   steps: DeliverFlowStepConfig[];
-  cube?: string;
   /** Em paisagem no mobile: `true` preenche a área disponível (tela com um card); `false` mantém altura compacta (listas). */
   landscapeFillHeight?: boolean;
   /** Tipografia maior nas etapas (ex.: tela "Conclua a tarefa"). */
   activityTypography?: ActivityTypography;
+  /** Círculos dos números piscando devagar (transporte executando a atividade). */
+  blinkStepBadges?: boolean;
 }) {
   return (
     <>
       <div className="phone-landscape:hidden md:hidden">
         <DeliverThreeStepFlowVertical
           steps={steps}
-          cube={cube}
           activityTypography={activityTypography}
+          blinkStepBadges={blinkStepBadges}
         />
       </div>
       <div
@@ -919,14 +885,17 @@ export function DeliverThreeStepFlow({
       >
         <DeliverThreeStepFlowHorizontal
           steps={steps}
-          cube={cube}
           size={landscapeFillHeight ? 'micro' : 'compact'}
           fillHeight={landscapeFillHeight}
           activityTypography={activityTypography}
+          blinkStepBadges={blinkStepBadges}
         />
       </div>
       <div className="hidden phone-landscape:hidden md:block">
-        <DeliverThreeStepFlowHorizontal steps={steps} cube={cube} />
+        <DeliverThreeStepFlowHorizontal
+          steps={steps}
+          blinkStepBadges={blinkStepBadges}
+        />
       </div>
     </>
   );

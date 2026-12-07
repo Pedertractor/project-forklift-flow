@@ -3,7 +3,6 @@ import {
   DeliverFlowActionFooter,
   DeliverFlowActivitySubtitle,
   DeliverFlowCard,
-  DeliverFlowMachineCubeHighlight,
   DeliverThreeStepFlow,
   type DeliverFlowStepConfig,
 } from '@/components/operator-moviment/deliver-three-step-flow';
@@ -13,7 +12,10 @@ import {
   prismaDetail,
   receivingAreaDetail,
 } from '@/components/operator-moviment/route-flow-step-details';
-import { machineLocationDetailItems, toMachineDisplayInfo } from '@/utils/machine-display';
+import {
+  machineLocationDetailItems,
+  toMachineDisplayInfo,
+} from '@/utils/machine-display';
 import AccordionLoader from '@/components/accordionLoader/accordion-loader';
 import { formatReplenishmentMovementCubeDisplay } from '@/constants/operator-machine-replenishment';
 import type {
@@ -79,15 +81,13 @@ function SuggestionFlowCardBody({
     <div className="min-w-0 px-3 py-3 md:px-8 md:py-4 phone-landscape:px-2 phone-landscape:py-1.5">
       <div className="phone-landscape:mb-1 phone-landscape:shrink-0">
         <DeliverFlowActivitySubtitle
-          start={
-            <DeliverFlowMachineCubeHighlight
-              machineName={machineName}
-              assetNumber={assetNumber}
-              pillar={pillar}
-              machineStreet={machineStreet}
-              cube={cube}
-            />
-          }
+          cube={cube}
+          machine={{
+            machineName,
+            assetNumber,
+            pillar,
+            machineStreet,
+          }}
           end={
             requestedAtLabel ? (
               <time

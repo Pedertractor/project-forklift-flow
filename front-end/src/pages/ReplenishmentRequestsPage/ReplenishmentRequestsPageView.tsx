@@ -1,4 +1,5 @@
 import { MachineMetaText } from '@/components/machines/MachineMetaText';
+import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
 import { Button } from '@/components/ui/brand-button';
 import { ModalActions, SimpleModal } from '@/components/crud/SimpleModal';
 import { ReplenishmentCreateWizardModal } from './ReplenishmentCreateWizardModal';
@@ -194,7 +195,7 @@ export function ReplenishmentRequestsPageView(
               className="h-10 w-full gap-2 border-zinc-200 sm:h-9 sm:w-auto"
             >
               <PanelRightOpen className="size-4 shrink-0" aria-hidden />
-              <span className="">Equipamentos</span>
+              <span className="">Disponibilidade de transporte</span>
               {apiReady &&
               (equipmentQueueTotal > 0 || equipmentReadyForQueueTotal > 0) ? (
                 <span className="inline-flex items-center gap-1 text-xs font-normal text-zinc-600">
@@ -626,8 +627,8 @@ export function ReplenishmentRequestsPageView(
             </div>
             <div>
               <dt className="text-xs font-medium text-zinc-500">Prisma</dt>
-              <dd className="mt-0.5 font-mono text-zinc-900">
-                {detailRow.movementCube}
+              <dd className="mt-1">
+                <PrismaCube value={detailRow.movementCube} className="h-auto w-14" />
               </dd>
             </div>
             <div>

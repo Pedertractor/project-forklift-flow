@@ -136,11 +136,11 @@ test("frontend: continuum retirada+abastecimento nao salta preparo sem DeliveryT
     src.indexOf("export function replenishmentPickupActiveStep"),
     src.indexOf("export function pickupWithReplenishmentFlowStepStatuses"),
   );
-  // Com aviso OPEN e sem entrega, deve ficar na etapa 1 — nunca pular p/ 6.
-  assert.match(fnBlock, /openSupply\.status === 'OPEN'/);
+  // Sem entrega (aviso OPEN) ou em montagem: etapa 1 — nunca pula para a
+  // fase de retirada.
   assert.match(fnBlock, /return 1;/);
-  assert.match(fnBlock, /Sem DeliveryTask/);
-  // Só pós-entrega (COMPLETED) chega em aguardando retirada (= 6).
-  assert.match(fnBlock, /deliveryComplete/);
-  assert.match(fnBlock, /effectiveStatus/);
+  assert.match(fnBlock, /Sem entrega/);
+  // Só pós-entrega (COMPLETED) chega na retirada (= 6).
+  assert.match(fnBlock, /effectiveStatus !== 'COMPLETED'/);
+  assert.match(fnBlock, /return 6;/);
 });

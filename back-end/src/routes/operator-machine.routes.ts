@@ -9,6 +9,7 @@ import {
   getOperatorCurrentMachineHandler,
   postBindOperatorMachine,
   postCancelPickupRequest,
+  postCancelSupplyRequest,
   postCreateToolingForOperator,
   postRequestPickupOnly,
   postRequestPickupWithReplenishment,
@@ -109,6 +110,13 @@ export async function registerOperatorMachineRoutes(fastify: FastifyInstance) {
           preHandler: [fastify.authenticate, requireOperatorMachineRole()],
         },
         postCancelPickupRequest,
+      )
+      router.post(
+        '/supply-requests/:supplyRequestId/cancel',
+        {
+          preHandler: [fastify.authenticate, requireOperatorMachineRole()],
+        },
+        postCancelSupplyRequest,
       )
     },
     { prefix: '/operator-machine' },

@@ -9,6 +9,8 @@ import {
 import { requireRoles } from '../middleware/require-roles.js'
 
 const dashboardRoles = [RoleUser.ADMIN, RoleUser.LEADER] as const
+/** Trajeto atual (somente leitura): o abastecedor acompanha o fluxo do transporte do setor. */
+const trajectoryRoles = [...dashboardRoles, RoleUser.SUPPLY_OPERATOR] as const
 
 export async function registerOperationalDashboardRoutes(fastify: FastifyInstance) {
   await fastify.register(
@@ -37,7 +39,7 @@ export async function registerOperationalDashboardRoutes(fastify: FastifyInstanc
       router.get(
         '/operators/:operatorId/current-trajectory',
         {
-          preHandler: [fastify.authenticate, requireRoles(...dashboardRoles)],
+          preHandler: [fastify.authenticate, requireRoles(...trajectoryRoles)],
         },
         getOperatorCurrentTrajectoryHandler,
       )

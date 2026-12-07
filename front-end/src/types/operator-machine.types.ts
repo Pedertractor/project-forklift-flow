@@ -18,6 +18,7 @@ export interface OperatorMachineSupplyRequestListItem {
     status: string;
     acceptedBySupply: boolean;
     preparedAt: string | null;
+    transportReadyAt?: string | null;
     isCritical: boolean;
   } | null;
   machine: {

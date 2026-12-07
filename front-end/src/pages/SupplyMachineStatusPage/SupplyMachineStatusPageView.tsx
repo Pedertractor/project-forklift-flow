@@ -7,9 +7,32 @@ import { cn } from '@/lib/utils';
 import { typeMachineImageSrc } from '@/pages/TypeMachinesPage/useTypeMachinesPage';
 import { MachineMetaText } from '@/components/machines/MachineMetaText';
 import type { MachineListItem, MachineProductionStatus } from '@/types/machine.types';
-import { ArrowLeftIcon, Factory, Package, Road } from 'lucide-react';
+import {
+  ArrowDownAZ,
+  ArrowLeftIcon,
+  ArrowUpDown,
+  ChevronDown,
+  Clock,
+  Factory,
+  Package,
+  Road,
+  UserRound,
+} from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { SupplyMachineStatusPageViewModel } from './useSupplyMachineStatusPage';
+import type {
+  MachineSortKey,
+  SupplyMachineStatusPageViewModel,
+} from './useSupplyMachineStatusPage';
+
+const SORT_OPTIONS: { key: MachineSortKey; label: string; icon: typeof Factory }[] = [
+  { key: 'NAME', label: 'Nome (A-Z)', icon: ArrowDownAZ },
+  { key: 'NEEDS_SUPPLY', label: 'Abastecer primeiro', icon: Package },
+  { key: 'WORKING', label: 'Trabalhando primeiro', icon: Factory },
+  { key: 'STREET', label: 'Rua', icon: Road },
+  { key: 'OPERATOR', label: 'Operador', icon: UserRound },
+  { key: 'RECENT', label: 'Mais recentes', icon: Clock },
+];
 
 const statusButtonBase =
   'inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border-2 px-3 text-xs font-semibold uppercase tracking-wide transition-all sm:text-sm';
@@ -167,9 +190,12 @@ export function SupplyMachineStatusPageView(
     machines,
     machinesEmpty,
     setMachineStatus,
+    sortKey,
+    setSortKey,
   } = vm;
 
   const navigate = useNavigate();
+  const [sortOpen, setSortOpen] = useState(false);
 
   return (
     <main className="px-4 py-8 max-[800px]:px-3 max-[800px]:py-5">
@@ -241,8 +267,64 @@ export function SupplyMachineStatusPageView(
             <EmptyStateMessage title="Nenhuma máquina no setor." />
           </Card>
         ) : (
+          <>
+          <section
+            className="mt-4 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 shadow-sm"
+            aria-label="Ordenar máquinas"
+          >
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-2 text-left"
+              aria-expanded={sortOpen}
+              onClick={() => setSortOpen((open) => !open)}
+            >
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                <ArrowUpDown className="size-3.5 shrink-0" aria-hidden />
+                Ordenar por
+                <span className="truncate normal-case tracking-normal text-zinc-900">
+                  · {SORT_OPTIONS.find((o) => o.key === sortKey)?.label}
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-2 text-[11px] text-zinc-500">
+                {machines.length} máquina{machines.length === 1 ? '' : 's'}
+                <ChevronDown
+                  className={cn(
+                    'size-4 transition-transform',
+                    sortOpen && 'rotate-180',
+                  )}
+                  aria-hidden
+                />
+              </span>
+            </button>
+            {sortOpen ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {SORT_OPTIONS.map(({ key, label, icon: Icon }) => {
+                const active = sortKey === key;
+                return (
+                  <Button
+                    key={key}
+                    type="button"
+                    variant="outline"
+                    aria-pressed={active}
+                    title={label}
+                    className={cn(
+                      'h-7 gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-all',
+                      active
+                        ? 'border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800 hover:text-white'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:border-zinc-300 hover:bg-white',
+                    )}
+                    onClick={() => setSortKey(key)}
+                  >
+                    <Icon className="size-3.5 shrink-0" aria-hidden />
+                    {label}
+                  </Button>
+                );
+              })}
+            </div>
+            ) : null}
+          </section>
           <ul
-            className="mt-6 m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
+            className="mt-3 m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
             aria-label="Máquinas do setor"
           >
             {machines.map((machine) => (
@@ -254,6 +336,7 @@ export function SupplyMachineStatusPageView(
               />
             ))}
           </ul>
+          </>
         )}
       </div>
     </main>

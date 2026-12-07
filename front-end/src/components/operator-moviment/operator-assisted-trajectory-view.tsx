@@ -1,7 +1,7 @@
 import {
   DeliverFlowActivitySubtitle,
   DeliverFlowCard,
-  DeliverFlowMachineCubeHighlight,
+  DeliverFlowActivityKindLabel,
   DeliverThreeStepFlow,
   type DeliverFlowStepConfig,
 } from '@/components/operator-moviment/deliver-three-step-flow';
@@ -271,7 +271,10 @@ function AssistedRouteActivityMeta({
   return (
     <div className="grid grid-cols-1 gap-2 border-t border-zinc-100 bg-zinc-50/60 px-5 py-3 text-xs sm:grid-cols-3 sm:px-8">
       <span className="flex items-center gap-1.5 text-zinc-600">
-        <ClipboardList className="size-3.5 shrink-0 text-zinc-400" aria-hidden />
+        <ClipboardList
+          className="size-3.5 shrink-0 text-zinc-400"
+          aria-hidden
+        />
         <span>
           Solicitado:{' '}
           <span className="font-medium text-zinc-900">
@@ -341,23 +344,26 @@ function AssistedRouteCard({
         {activitySubtitle ? (
           <DeliverFlowActivitySubtitle
             typography="large"
-            start={
-              <DeliverFlowMachineCubeHighlight
-                machineName={group.machineName}
-                assetNumber={group.machineAssetNumber}
-                pillar={group.machinePillar}
-                machineStreet={group.machineStreet}
-                cube={deliverOpen ? deliverCubeDisplay : undefined}
-                typography="large"
-              />
-            }
+            cube={deliverOpen ? deliverCubeDisplay : undefined}
+            machine={{
+              machineName: group.machineName,
+              assetNumber: group.machineAssetNumber,
+              pillar: group.machinePillar,
+              machineStreet: group.machineStreet,
+            }}
           >
-            {activitySubtitle}
+            <DeliverFlowActivityKindLabel
+              kind={deliverOpen ? 'deliver' : 'pickup'}
+            >
+              {activitySubtitle}
+            </DeliverFlowActivityKindLabel>
           </DeliverFlowActivitySubtitle>
         ) : null}
-        <DeliverThreeStepFlow steps={steps} cube={deliverCubeDisplay} />
+        <DeliverThreeStepFlow steps={steps} />
       </div>
-      {activeTask ? <AssistedRouteActivityMeta activeTask={activeTask} /> : null}
+      {activeTask ? (
+        <AssistedRouteActivityMeta activeTask={activeTask} />
+      ) : null}
       {isCritical ? (
         <div className="border-t border-zinc-100 bg-zinc-50/80 px-5 py-3 text-center text-xs font-medium text-amber-900">
           Tarefa crítica em andamento

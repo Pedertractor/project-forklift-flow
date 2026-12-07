@@ -10,7 +10,7 @@ import type {
   OperatorMyMachineResponse,
   OperatorPickupProgressPhase,
   OperatorPickupProgressResponse,
-  OperatorSupplyRequestsResponse,
+  OperatorMachineSupplyRequestListItem,
   MachineToolingListItem,
 } from '@/types/operator-machine.types';
 
@@ -45,7 +45,9 @@ export async function postOperatorBindMachine(machineId: string) {
 }
 
 export async function deleteOperatorUnbindMachine() {
-  await apiAuthFetch(API_ENDPOINTS.OPERATOR_MACHINE.MY_MACHINE, { method: 'DELETE' });
+  await apiAuthFetch(API_ENDPOINTS.OPERATOR_MACHINE.MY_MACHINE, {
+    method: 'DELETE',
+  });
 }
 
 export async function fetchOperatorMachineTasks() {
@@ -53,27 +55,15 @@ export async function fetchOperatorMachineTasks() {
     deliveryTasks: DeliveryTaskListItem[];
     pickupTasks: PickupTaskListItem[];
     openSupply: { id: string; status: string } | null;
+    supplyRequests: OperatorMachineSupplyRequestListItem[];
   }>(API_ENDPOINTS.OPERATOR_MACHINE.MACHINE_TASKS, { method: 'GET' });
   return {
     deliveryTasks: res?.deliveryTasks ?? [],
     pickupTasks: res?.pickupTasks ?? [],
     openSupply: res?.openSupply ?? null,
+    /** Avisos ao abastecimento na mesma resposta das tarefas (dados coerentes entre si). */
+    supplyRequests: res?.supplyRequests ?? [],
   };
-}
-
-export async function fetchOperatorSupplyRequests(status?: string) {
-  const params = new URLSearchParams();
-  if (status !== undefined && status.trim() !== '') {
-    params.set('status', status.trim());
-  }
-  const q = params.toString();
-  const path = q
-    ? `${API_ENDPOINTS.OPERATOR_MACHINE.OPERATOR_SUPPLY_REQUESTS}?${q}`
-    : API_ENDPOINTS.OPERATOR_MACHINE.OPERATOR_SUPPLY_REQUESTS;
-  const res = await apiAuthFetch<OperatorSupplyRequestsResponse>(path, {
-    method: 'GET',
-  });
-  return res?.operatorSupplyRequests ?? [];
 }
 
 export async function postOperatorPickupOnly(options?: {
@@ -107,6 +97,22 @@ export async function postCancelOperatorPickup(pickupTaskId: string) {
   });
   if (!res?.pickupTask) {
     throw new Error('Resposta inválida ao cancelar retirada.');
+  }
+  return res;
+}
+
+export async function postCancelOperatorSupplyRequest(supplyRequestId: string) {
+  const res = await apiAuthFetch<{
+    supplyRequestId: string;
+    deliveryCanceled: boolean;
+    pickupCanceled: boolean;
+  }>(API_ENDPOINTS.OPERATOR_MACHINE.CANCEL_SUPPLY_REQUEST(supplyRequestId), {
+    method: 'POST',
+  });
+  if (!res?.supplyRequestId) {
+    throw new Error(
+      'Resposta inválida ao cancelar a solicitação de abastecimento.',
+    );
   }
   return res;
 }
@@ -245,8 +251,7 @@ export async function fetchOperatorPickupProgress(
   }
 
   const { deliveryTasks, pickupTasks } = await fetchOperatorMachineTasks();
-  const delivery =
-    deliveryTasks.find((task) => task.id === trimmedId) ?? null;
+  const delivery = deliveryTasks.find((task) => task.id === trimmedId) ?? null;
   let pickup = pickupTasks.find((task) => task.id === trimmedId) ?? null;
 
   if (!pickup && delivery) {
@@ -263,8 +268,8 @@ export async function fetchOperatorPickupProgress(
   const relatedDelivery =
     delivery ??
     (pickup
-      ? deliveryTasks.find((task) => task.machineId === pickup!.machineId) ??
-        null
+      ? (deliveryTasks.find((task) => task.machineId === pickup!.machineId) ??
+        null)
       : null);
 
   if (!relatedDelivery && !pickup) {

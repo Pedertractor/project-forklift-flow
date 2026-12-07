@@ -41,6 +41,7 @@ export const operatorMachineSupplyRequestListInclude = {
       status: true,
       acceptedBySupply: true,
       preparedAt: true,
+      transportReadyAt: true,
       isCritical: true,
     },
   },

@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Forklift, Package } from 'lucide-react';
 import { HorizontalActivityStepper } from '@/components/activity/HorizontalActivityStepper';
+import {
+  deliveryFlowStepTimings,
+  pickupFlowStepTimings,
+  pickupWithReplenishmentFlowStepTimings,
+  supplyOnlyFlowStepTimings,
+} from './operator-machine-flow-timings';
 import { Button } from '@/components/ui/brand-button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -171,6 +177,8 @@ export interface OperatorMachineTasksListProps {
   busy?: boolean;
   cancelPickupPendingId?: string | null;
   onRequestCancelPickup?: (pickupTaskId: string) => void;
+  cancelSupplyPendingId?: string | null;
+  onRequestCancelSupply?: (supplyRequestId: string) => void;
   /** Exibe nome da máquina no card (monitor TV / multi-máquina). */
   showMachineName?: boolean;
   /** Mensagem quando não há fluxos (default: texto da dobra). */
@@ -180,6 +188,8 @@ export interface OperatorMachineTasksListProps {
   compact?: boolean;
   /** Aparência para fundo escuro. */
   dark?: boolean;
+  /** Mini cronômetro em cada etapa da linha do tempo (monitor TV). */
+  showStepTimers?: boolean;
   /**
    * Linhas já calculadas (bypassa `buildOperatorMachineTaskRows` interno).
    *
@@ -202,11 +212,14 @@ export function OperatorMachineTasksList({
   busy = false,
   cancelPickupPendingId = null,
   onRequestCancelPickup,
+  cancelSupplyPendingId = null,
+  onRequestCancelSupply,
   showMachineName = false,
   emptyTitle = 'Nenhuma solicitação em aberto. Se necessário, solicite uma retirada ou abastecimento de pallet.',
   className,
   compact = false,
   dark = false,
+  showStepTimers = false,
   rows: rowsOverride,
 }: OperatorMachineTasksListProps) {
   const rows =
@@ -250,9 +263,12 @@ export function OperatorMachineTasksList({
           busy={busy}
           cancelPickupPendingId={cancelPickupPendingId}
           onRequestCancelPickup={onRequestCancelPickup}
+          cancelSupplyPendingId={cancelSupplyPendingId}
+          onRequestCancelSupply={onRequestCancelSupply}
           showMachineName={showMachineName}
           compact={compact}
           dark={dark}
+          showStepTimers={showStepTimers}
         />
       ))}
     </div>
@@ -260,6 +276,7 @@ export function OperatorMachineTasksList({
 }
 
 interface RequestFlowCardProps {
+  showStepTimers?: boolean;
   row: OperatorMachineTaskListRow;
   deliveryTasks: DeliveryTaskListItem[];
   pickupTasks: PickupTaskListItem[];
@@ -267,6 +284,8 @@ interface RequestFlowCardProps {
   busy: boolean;
   cancelPickupPendingId: string | null;
   onRequestCancelPickup?: (pickupTaskId: string) => void;
+  cancelSupplyPendingId?: string | null;
+  onRequestCancelSupply?: (supplyRequestId: string) => void;
   showMachineName?: boolean;
   compact?: boolean;
   dark?: boolean;
@@ -338,9 +357,12 @@ function RequestFlowCard({
   busy,
   cancelPickupPendingId,
   onRequestCancelPickup,
+  cancelSupplyPendingId = null,
+  onRequestCancelSupply,
   showMachineName = false,
   compact = false,
   dark = false,
+  showStepTimers = false,
 }: RequestFlowCardProps) {
   const deliveryTask =
     row.kind === 'DELIVERY' ? findDeliveryTask(deliveryTasks, row.id) : null;
@@ -361,6 +383,8 @@ function RequestFlowCard({
 
   const showCancelButton =
     row.kind === 'PICKUP' && row.canCancel && onRequestCancelPickup;
+  const showCancelSupplyButton =
+    row.kind === 'SUPPLY' && row.canCancel && onRequestCancelSupply;
 
   const machineLabel = showMachineName
     ? resolveMachineLabel(deliveryTask, pickupTask, supplyRequest)
@@ -464,7 +488,26 @@ function RequestFlowCard({
           >
             {cancelPickupPendingId === row.id
               ? 'Cancelando…'
-              : 'Cancelar retirada'}
+              : row.kind === 'PICKUP' && row.linkedToReplenishmentFlow
+                ? 'Cancelar solicitação'
+                : 'Cancelar retirada'}
+          </Button>
+        ) : null}
+        {showCancelSupplyButton ? (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(
+              'shrink-0 text-red-700 hover:bg-red-50',
+              dark && 'border-red-800 text-red-300 hover:bg-red-950/50',
+              compact && 'h-8 px-2 text-xs',
+            )}
+            disabled={busy}
+            onClick={() => onRequestCancelSupply(row.id)}
+          >
+            {cancelSupplyPendingId === row.id
+              ? 'Cancelando…'
+              : 'Cancelar solicitação'}
           </Button>
         ) : null}
         {(showForkliftIcon || palletTruckIconSrc) && equipmentLabel ? (
@@ -512,6 +555,9 @@ function RequestFlowCard({
           dark={dark}
           steps={[...DELIVERY_FLOW_STEPS]}
           statuses={deliveryFlowStepStatusesFromTask(deliveryTask)}
+          stepTimings={
+            showStepTimers ? deliveryFlowStepTimings(deliveryTask) : undefined
+          }
           headline={
             compact
               ? undefined
@@ -538,6 +584,15 @@ function RequestFlowCard({
               replenishmentDelivery,
               pickupTask,
             )}
+            stepTimings={
+              showStepTimers
+                ? pickupWithReplenishmentFlowStepTimings(
+                    supplyRequest,
+                    replenishmentDelivery,
+                    pickupTask,
+                  )
+                : undefined
+            }
             headline={
               compact
                 ? undefined
@@ -554,6 +609,9 @@ function RequestFlowCard({
             dark={dark}
             steps={[...PICKUP_FLOW_STEPS]}
             statuses={pickupFlowStepStatusesFromTask(pickupTask)}
+            stepTimings={
+              showStepTimers ? pickupFlowStepTimings(pickupTask) : undefined
+            }
             headline={
               compact
                 ? undefined
@@ -575,6 +633,11 @@ function RequestFlowCard({
             supplyRequest,
             replenishmentDelivery,
           )}
+          stepTimings={
+            showStepTimers
+              ? supplyOnlyFlowStepTimings(supplyRequest, replenishmentDelivery)
+              : undefined
+          }
           headline={
             compact
               ? undefined

@@ -84,6 +84,9 @@ model DeliveryTask {
   acceptedBySupply Boolean   @default(false)
   supplyAcceptedAt DateTime?
   preparedAt       DateTime?
+  /// Liberada para o transporte: pallet preparado E máquina de destino em ABASTECER.
+  /// Início real de «Aguardando transporte». Volta a null se a máquina voltar a TRABALHANDO antes do aceite.
+  transportReadyAt DateTime?
 
   requestedBy   User   @relation("UserDeliveryTasks", fields: [requestedById], references: [id])
   requestedById String

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { OPERATOR_MACHINE_TASKS_QUERY_KEY } from '@/lib/operator-machine-realtime-cache';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { toastApiError } from '@/lib/toast-helpers';
@@ -162,12 +163,14 @@ export function useSupplyPendingPreparationPage() {
         queryKey: ['machine-replenishment-requests'],
       });
       void queryClient.invalidateQueries({
-        queryKey: ['operator-machine', 'operator-supply-requests'],
+        queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
       void queryClient.invalidateQueries({ queryKey: ['moviment-pallets'] });
       setCreateOpen(false);
       resetForm();
-      toast.success('Tarefa de entrega criada — pallet pronto para o transporte.');
+      toast.success(
+        'Tarefa de entrega criada — pallet pronto para o transporte.',
+      );
     },
     onError: toastApiError,
   });

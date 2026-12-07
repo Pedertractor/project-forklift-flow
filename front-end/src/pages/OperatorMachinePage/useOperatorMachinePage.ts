@@ -10,9 +10,9 @@ import {
   fetchOperatorMachineToolings,
   fetchOperatorMachinesForPicker,
   fetchOperatorMyMachine,
-  fetchOperatorSupplyRequests,
   postOperatorBindMachine,
   postCancelOperatorPickup,
+  postCancelOperatorSupplyRequest,
   postOperatorMachineTooling,
   deleteOperatorMachineTooling,
   postOperatorPickupOnly,
@@ -33,12 +33,9 @@ import { useOperatorMovimentWork } from '@/components/layout/OperatorMovimentWor
 import { useAuthStore } from '@/store/auth.store';
 import { hasAdminPrivileges } from '@/types/role.types';
 import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
+import { applyOperatorMachineCancelToCache } from '@/lib/operator-machine-realtime-cache';
 
 const queryKeyMyMachine = ['operator-machine', 'my-machine'] as const;
-const queryKeyOperatorSupply = [
-  'operator-machine',
-  'operator-supply-requests',
-] as const;
 const queryKeyTasks = ['operator-machine', 'machine-tasks'] as const;
 const queryKeyToolings = ['operator-machine', 'toolings'] as const;
 
@@ -64,6 +61,7 @@ export function useOperatorMachinePage() {
 
   const [endShiftOpen, setEndShiftOpen] = useState(false);
   const [cancelPickupId, setCancelPickupId] = useState<string | null>(null);
+  const [cancelSupplyId, setCancelSupplyId] = useState<string | null>(null);
   const [bindConfirmMachineId, setBindConfirmMachineId] = useState<
     string | null
   >(null);
@@ -111,7 +109,6 @@ export function useOperatorMachinePage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeyMyMachine });
       void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
-      void queryClient.invalidateQueries({ queryKey: queryKeyOperatorSupply });
       setBindConfirmMachineId(null);
       setShowMachinePicker(false);
       toast.success('Máquina vinculada com sucesso!');
@@ -159,23 +156,18 @@ export function useOperatorMachinePage() {
     refetchOnWindowFocus: true,
   });
 
-  const operatorSupplyQuery = useQuery({
-    queryKey: queryKeyOperatorSupply,
-    queryFn: () => fetchOperatorSupplyRequests(),
-    enabled: apiReady && Boolean(current),
-    staleTime: 0,
-    refetchInterval: machinePollInterval,
-    refetchOnWindowFocus: true,
-  });
-
   const deliveryTasks = tasksQuery.data?.deliveryTasks ?? [];
   const pickupTasks = tasksQuery.data?.pickupTasks ?? [];
+  /** Vêm na mesma resposta das tarefas: os cards cruzam as listas sem misturar momentos. */
+  const operatorSupplyRequests = useMemo(
+    () => tasksQuery.data?.supplyRequests ?? [],
+    [tasksQuery.data],
+  );
 
   const openOperatorSupply =
     useMemo((): OperatorMachineSupplyRequestListItem | null => {
-      const list = operatorSupplyQuery.data ?? [];
-      return list.find((r) => r.status === 'OPEN') ?? null;
-    }, [operatorSupplyQuery.data]);
+      return operatorSupplyRequests.find((r) => r.status === 'OPEN') ?? null;
+    }, [operatorSupplyRequests]);
 
   const palletAtReceiving = hasPalletAtReceiving(deliveryTasks);
   const hasLinkedReplenishmentFlow =
@@ -230,7 +222,6 @@ export function useOperatorMachinePage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeyMyMachine });
       void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
-      void queryClient.invalidateQueries({ queryKey: queryKeyOperatorSupply });
       void queryClient.invalidateQueries({ queryKey: queryKeyToolings });
       setEndShiftOpen(false);
       setShowMachinePicker(true);
@@ -250,7 +241,6 @@ export function useOperatorMachinePage() {
       }),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
-      void queryClient.invalidateQueries({ queryKey: queryKeyOperatorSupply });
       void queryClient.invalidateQueries({ queryKey: ['operator-moviment'] });
       const linked = res.pickupTask.linkedSupplyRequestId != null;
       const joinedInFlight =
@@ -283,7 +273,6 @@ export function useOperatorMachinePage() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
-      void queryClient.invalidateQueries({ queryKey: queryKeyOperatorSupply });
       toast.success(
         'Retirada solicitada e abastecimento avisado para o próximo prisma.',
       );
@@ -294,7 +283,6 @@ export function useOperatorMachinePage() {
   const supplyOnlyMut = useMutation({
     mutationFn: () => postOperatorSupplyOnly(),
     onSuccess: (res) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeyOperatorSupply });
       if (res.created) {
         toast.success('Solicitação ao abastecimento registrada.');
       } else {
@@ -336,22 +324,60 @@ export function useOperatorMachinePage() {
   const cancelPickupMut = useMutation({
     mutationFn: (pickupTaskId: string) =>
       postCancelOperatorPickup(pickupTaskId),
-    onSuccess: (result) => {
+    // Some da tela na hora (retirada + aviso + entrega juntos), sem esperar a API.
+    onMutate: async (pickupTaskId) => {
       setCancelPickupId(null);
-      void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
-      void queryClient.invalidateQueries({ queryKey: queryKeyOperatorSupply });
-      void queryClient.invalidateQueries({ queryKey: ['operator-moviment'] });
-      void queryClient.invalidateQueries({ queryKey: ['delivery-tasks'] });
+      const rollback = await applyOperatorMachineCancelToCache(queryClient, {
+        kind: 'pickup',
+        id: pickupTaskId,
+      });
+      return { rollback };
+    },
+    onSuccess: (result) => {
       toast.success(
         result.replenishmentCanceled
           ? 'Solicitação de retirada e abastecimento canceladas.'
           : 'Solicitação de retirada cancelada.',
       );
     },
-    onError: toastApiError,
+    onError: (error, _pickupTaskId, context) => {
+      context?.rollback();
+      toastApiError(error);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
+      void queryClient.invalidateQueries({ queryKey: ['operator-moviment'] });
+      void queryClient.invalidateQueries({ queryKey: ['delivery-tasks'] });
+    },
+  });
+
+  const cancelSupplyMut = useMutation({
+    mutationFn: (supplyRequestId: string) =>
+      postCancelOperatorSupplyRequest(supplyRequestId),
+    onMutate: async (supplyRequestId) => {
+      setCancelSupplyId(null);
+      const rollback = await applyOperatorMachineCancelToCache(queryClient, {
+        kind: 'supply',
+        id: supplyRequestId,
+      });
+      return { rollback };
+    },
+    onSuccess: () => {
+      toast.success('Solicitação ao abastecimento cancelada.');
+    },
+    onError: (error, _supplyRequestId, context) => {
+      context?.rollback();
+      toastApiError(error);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
+      void queryClient.invalidateQueries({ queryKey: ['operator-moviment'] });
+      void queryClient.invalidateQueries({ queryKey: ['delivery-tasks'] });
+    },
   });
 
   const busy =
+    cancelSupplyMut.isPending ||
     unbindMut.isPending ||
     pickupOnlyMut.isPending ||
     pickupWithReplenishmentMut.isPending ||
@@ -380,7 +406,6 @@ export function useOperatorMachinePage() {
     tasksQuery,
     deliveryTasks,
     pickupTasks,
-    operatorSupplyQuery,
     openOperatorSupply,
     canPickup,
     canRequestSupplyNow,
@@ -389,7 +414,7 @@ export function useOperatorMachinePage() {
     palletAtReceivingBlockedMessage: PALLET_AT_RECEIVING_SUPPLY_BLOCKED_MESSAGE,
     canOpenRequestDialog,
     pickupBlockedMessage,
-    operatorSupplyRequests: operatorSupplyQuery.data ?? [],
+    operatorSupplyRequests,
     toolings: toolingsQuery.data ?? [],
     toolingsLoading: toolingsQuery.isLoading,
     createTooling: async (name: string) => {
@@ -415,6 +440,9 @@ export function useOperatorMachinePage() {
     cancelPickupMut,
     cancelPickupId,
     setCancelPickupId,
+    cancelSupplyMut,
+    cancelSupplyId,
+    setCancelSupplyId,
     busy,
   };
 }

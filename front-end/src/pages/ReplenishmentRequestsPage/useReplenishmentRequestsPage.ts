@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { OPERATOR_MACHINE_TASKS_QUERY_KEY } from '@/lib/operator-machine-realtime-cache';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { toastApiError } from '@/lib/toast-helpers';
@@ -11,7 +12,13 @@ import {
   fetchReplenishmentRequests,
   updateReplenishmentRequest,
 } from '@/services/machine-replenishment-requests-api';
-import { fetchMachines, createMachineTooling, deleteMachineTooling, fetchMachineToolings, updateMachineTooling } from '@/services/machines-api';
+import {
+  fetchMachines,
+  createMachineTooling,
+  deleteMachineTooling,
+  fetchMachineToolings,
+  updateMachineTooling,
+} from '@/services/machines-api';
 import { fetchMovimentPallets } from '@/services/moviment-pallets-api';
 import { useAuthStore } from '@/store/auth.store';
 import { hasAdminPrivileges } from '@/types/role.types';
@@ -148,7 +155,7 @@ export function useReplenishmentRequestsPage() {
     ? onlyMySector && user?.sectorId
       ? user.sectorId
       : undefined
-    : user?.sectorId ?? undefined;
+    : (user?.sectorId ?? undefined);
 
   const equipmentQuery = useQuery({
     queryKey: [
@@ -314,9 +321,11 @@ export function useReplenishmentRequestsPage() {
         queryKey: ['replenishment', 'pending-preparation'],
       });
       void queryClient.invalidateQueries({
-        queryKey: ['operator-machine', 'operator-supply-requests'],
+        queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
-      void queryClient.invalidateQueries({ queryKey: ['sector-transport-operators'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['sector-transport-operators'],
+      });
       setCreateOpen(false);
       resetForm();
       toast.success('Solicitação criada.');
@@ -351,7 +360,7 @@ export function useReplenishmentRequestsPage() {
         queryKey: ['replenishment', 'pending-preparation'],
       });
       void queryClient.invalidateQueries({
-        queryKey: ['operator-machine', 'operator-supply-requests'],
+        queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
       setEditRow(null);
       resetForm();
@@ -370,7 +379,7 @@ export function useReplenishmentRequestsPage() {
         queryKey: ['replenishment', 'pending-preparation'],
       });
       void queryClient.invalidateQueries({
-        queryKey: ['operator-machine', 'operator-supply-requests'],
+        queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
       setDeleteRow(null);
       toast.success('Solicitação excluída.');

@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { Route } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { OperatorCurrentTrajectoryDialog } from '@/pages/DashboardPage/OperatorCurrentTrajectoryDialog';
 import { cn } from '@/lib/utils';
 import type {
   MovimentPalletEquipmentType,
@@ -45,9 +48,11 @@ function operatorRoleShort(
 function EquipmentBlock({
   item,
   compact = false,
+  onViewTrajectory,
 }: {
   item: MovimentPalletListItem;
   compact?: boolean;
+  onViewTrajectory: (item: MovimentPalletListItem) => void;
 }) {
   const unbound = item.operatorId === null;
   const activeTasks = incompleteAssignedTaskCount(item);
@@ -118,6 +123,19 @@ function EquipmentBlock({
               Aguardando operador
             </p>
           ) : null}
+          {!unbound && item.operatorId && activeTasks > 0 ? (
+            <button
+              type="button"
+              className={cn(
+                'mt-2 inline-flex h-7 items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2 text-[11px] font-semibold text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-white',
+                compact && 'w-full justify-center',
+              )}
+              onClick={() => onViewTrajectory(item)}
+            >
+              <Route className="size-3.5 shrink-0" aria-hidden />
+              Ver trajeto
+            </button>
+          ) : null}
         </div>
       </div>
     </li>
@@ -129,11 +147,13 @@ function EquipmentColumn({
   items,
   stats,
   compact = false,
+  onViewTrajectory,
 }: {
   type: MovimentPalletEquipmentType;
   items: MovimentPalletListItem[];
   stats: EquipmentColumnStats;
   compact?: boolean;
+  onViewTrajectory: (item: MovimentPalletListItem) => void;
 }) {
   const title = movimentTypeLabel(type);
 
@@ -172,7 +192,12 @@ function EquipmentColumn({
           )}
         >
           {items.map((item) => (
-            <EquipmentBlock key={item.id} item={item} compact={compact} />
+            <EquipmentBlock
+              key={item.id}
+              item={item}
+              compact={compact}
+              onViewTrajectory={onViewTrajectory}
+            />
           ))}
         </ul>
       )}
@@ -190,6 +215,9 @@ export function ReplenishmentEquipmentPanel({
   errorMessage,
   embedded = false,
 }: ReplenishmentEquipmentPanelProps) {
+  const [trajectoryOperator, setTrajectoryOperator] =
+    useState<MovimentPalletListItem | null>(null);
+
   return (
     <Card
       className={cn(
@@ -221,15 +249,26 @@ export function ReplenishmentEquipmentPanel({
             items={forklifts}
             stats={forkliftStats}
             compact={embedded}
+            onViewTrajectory={setTrajectoryOperator}
           />
           <EquipmentColumn
             type="PALLET_TRUCK"
             items={palletTrucks}
             stats={palletTruckStats}
             compact={embedded}
+            onViewTrajectory={setTrajectoryOperator}
           />
         </div>
       )}
+
+      <OperatorCurrentTrajectoryDialog
+        open={trajectoryOperator !== null}
+        operatorId={trajectoryOperator?.operatorId ?? null}
+        operatorName={
+          trajectoryOperator?.operator?.name ?? trajectoryOperator?.code ?? ''
+        }
+        onClose={() => setTrajectoryOperator(null)}
+      />
     </Card>
   );
 }

@@ -29,7 +29,6 @@ export function OperatorMachinePageView(vm: OperatorMachinePageViewModel) {
     setBindConfirmMachineId,
     confirmBindMachine,
     bindPending,
-    operatorSupplyQuery,
     tasksQuery,
     openOperatorSupply,
     deliveryTasks,
@@ -52,6 +51,9 @@ export function OperatorMachinePageView(vm: OperatorMachinePageViewModel) {
     cancelPickupMut,
     cancelPickupId,
     setCancelPickupId,
+    cancelSupplyMut,
+    cancelSupplyId,
+    setCancelSupplyId,
     busy,
   } = vm;
 
@@ -188,13 +190,17 @@ export function OperatorMachinePageView(vm: OperatorMachinePageViewModel) {
               deliveryTasks={deliveryTasks}
               pickupTasks={pickupTasks}
               supplyRequests={operatorSupplyRequests}
-              loading={tasksQuery.isLoading || operatorSupplyQuery.isLoading}
-              error={tasksQuery.error ?? operatorSupplyQuery.error ?? null}
+              loading={tasksQuery.isLoading}
+              error={tasksQuery.error ?? null}
               busy={busy}
               cancelPickupPendingId={
                 cancelPickupMut.isPending ? cancelPickupMut.variables : null
               }
               onRequestCancelPickup={(id) => setCancelPickupId(id)}
+              cancelSupplyPendingId={
+                cancelSupplyMut.isPending ? cancelSupplyMut.variables : null
+              }
+              onRequestCancelSupply={(id) => setCancelSupplyId(id)}
             />
           </>
         )}
@@ -244,6 +250,35 @@ export function OperatorMachinePageView(vm: OperatorMachinePageViewModel) {
           {cancelIncludesReplenishment
             ? 'O transporte ainda não aceitou a retirada. O aviso ao abastecimento também será cancelado (e a entrega em preparo, se já tiver sido registrada). Deseja continuar? Esta ação não pode ser desfeita.'
             : 'O transporte ainda não aceitou esta retirada. Deseja cancelar a solicitação? Esta ação não pode ser desfeita.'}
+        </p>
+      </SimpleModal>
+
+      <SimpleModal
+        open={cancelSupplyId !== null}
+        onClose={() => !cancelSupplyMut.isPending && setCancelSupplyId(null)}
+        title="Cancelar solicitação ao abastecimento"
+        footer={
+          <ModalActions
+            onCancel={() => setCancelSupplyId(null)}
+            submitLabel={
+              cancelSupplyMut.isPending
+                ? 'Cancelando…'
+                : 'Confirmar cancelamento'
+            }
+            onSubmit={() => {
+              if (cancelSupplyId) {
+                cancelSupplyMut.mutate(cancelSupplyId);
+              }
+            }}
+            disabled={cancelSupplyMut.isPending}
+            danger
+          />
+        }
+      >
+        <p className="m-0 text-sm text-zinc-600">
+          O abastecimento ainda não montou o pallet. A solicitação será
+          cancelada e o abastecedor verá a atualização na hora. Deseja
+          continuar? Esta ação não pode ser desfeita.
         </p>
       </SimpleModal>
 

@@ -776,6 +776,7 @@ export function DashboardTvMonitorView({
                           showMachineName
                           compact
                           dark={dark}
+                          showStepTimers
                           className="flex flex-col gap-2"
                         />
                       );

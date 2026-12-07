@@ -29,6 +29,8 @@ export interface DeliveryTaskListItem {
   acceptedBySupply: boolean;
   supplyAcceptedAt: string | null;
   preparedAt: string | null;
+  /** Pallet preparado E máquina em ABASTECER: início de «Aguardando transporte». */
+  transportReadyAt?: string | null;
   requestedById: string;
   assignedOperatorId?: string | null;
   /** @deprecated Prefer `assignedOperatorId`. */
