@@ -152,6 +152,16 @@ function isSupplyOnlyContinuumActive(
 ): boolean {
   if (findActiveLinkedPickupForSupply(supply, pickupTasks)) return false;
   if (supply.status === 'CANCELLED') return false;
+  // Retirada + abastecimento recém-cancelada: a retirada já chegou cancelada
+  // (WS) mas o aviso ainda não foi atualizado — não vira card avulso de aviso.
+  // (No servidor o cancelamento desfaz o vínculo; ele só existe em cache.)
+  if (
+    pickupTasks.some(
+      (p) => p.linkedSupplyRequestId === supply.id && p.status === 'CANCELED',
+    )
+  ) {
+    return false;
+  }
   if (supply.status === 'OPEN') return true;
   if (supply.status !== 'FULFILLED') return false;
 
@@ -255,9 +265,7 @@ export function buildOperatorMachineTaskRows(
   );
 }
 
-function isTransportActiveStatus(
-  status: string | undefined,
-): boolean {
+function isTransportActiveStatus(status: string | undefined): boolean {
   return status === 'ASSIGNED' || status === 'IN_PROGRESS';
 }
 
@@ -278,14 +286,15 @@ export function operatorMachineRowIsAccepted(
   }
   if (row.kind === 'PICKUP') {
     const pickup = pickupTasks.find((t) => t.id === row.id);
-    if (
-      pickup?.assignedAt ||
-      isTransportActiveStatus(pickup?.status)
-    ) {
+    if (pickup?.assignedAt || isTransportActiveStatus(pickup?.status)) {
       return true;
     }
     if (row.linkedToReplenishmentFlow && pickup) {
-      const delivery = findDeliveryForPickup(pickup, supplyRequests, deliveryTasks);
+      const delivery = findDeliveryForPickup(
+        pickup,
+        supplyRequests,
+        deliveryTasks,
+      );
       return Boolean(
         delivery?.assignedAt || isTransportActiveStatus(delivery?.status),
       );
@@ -315,11 +324,7 @@ export function operatorMachineRowTimerStartIso(
   const candidates = [row.createdAt];
   const supply = findSupplyForPickup(pickup, supplyRequests);
   if (supply?.createdAt) candidates.push(supply.createdAt);
-  const delivery = findDeliveryForPickup(
-    pickup,
-    supplyRequests,
-    deliveryTasks,
-  );
+  const delivery = findDeliveryForPickup(pickup, supplyRequests, deliveryTasks);
   if (delivery?.createdAt) candidates.push(delivery.createdAt);
 
   let earliestIso = row.createdAt;

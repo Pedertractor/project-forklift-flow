@@ -137,10 +137,21 @@ export async function listMachinesForOperatorPicker(operatorUserId: string) {
   return machineRepository.findManyForList({ sectorId: user.sectorId })
 }
 
+/**
+ * Painel do operador da máquina numa única resposta: entregas, retiradas e os
+ * avisos ao abastecimento. A tela monta os cards cruzando as três listas
+ * (retirada ↔ aviso ↔ entrega); vindo juntas, nunca mistura momentos
+ * diferentes (ex.: retirada nova sem o aviso dela, ou o inverso).
+ */
 export async function listMachineTasksForOperator(operatorUserId: string) {
   const machine = await machineRepository.findFirstByOperatorUserId(operatorUserId)
   if (!machine) {
-    return { deliveryTasks: [], pickupTasks: [], openSupply: null }
+    return {
+      deliveryTasks: [],
+      pickupTasks: [],
+      openSupply: null,
+      supplyRequests: [],
+    }
   }
 
   const linkResult = await repairUnlinkedPickupLinksForMachine(machine.id)
@@ -148,13 +159,17 @@ export async function listMachineTasksForOperator(operatorUserId: string) {
     await applyLinkOutcome(linkResult, machine.sectorId, machine.name)
   }
 
-  const [deliveryTasks, pickupTasks, openSupply] = await Promise.all([
-    deliveryTaskRepository.findManyForMachine(machine.id),
-    pickupTaskRepository.findManyForMachine(machine.id),
-    operatorMachineSupplyRequestRepository.findFirstOpenByMachineId(machine.id),
-  ])
+  const [deliveryTasks, pickupTasks, openSupply, supplyRequests] =
+    await Promise.all([
+      deliveryTaskRepository.findManyForMachine(machine.id),
+      pickupTaskRepository.findManyForMachine(machine.id),
+      operatorMachineSupplyRequestRepository.findFirstOpenByMachineId(machine.id),
+      operatorMachineSupplyRequestRepository.findManyForOperatorMachine(
+        operatorUserId,
+      ),
+    ])
 
-  return { deliveryTasks, pickupTasks, openSupply }
+  return { deliveryTasks, pickupTasks, openSupply, supplyRequests }
 }
 
 export async function listOperatorSupplyRequestsForOperatorMachine(

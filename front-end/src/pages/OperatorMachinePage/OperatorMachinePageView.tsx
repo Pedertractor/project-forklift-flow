@@ -29,7 +29,6 @@ export function OperatorMachinePageView(vm: OperatorMachinePageViewModel) {
     setBindConfirmMachineId,
     confirmBindMachine,
     bindPending,
-    operatorSupplyQuery,
     tasksQuery,
     openOperatorSupply,
     deliveryTasks,
@@ -191,8 +190,8 @@ export function OperatorMachinePageView(vm: OperatorMachinePageViewModel) {
               deliveryTasks={deliveryTasks}
               pickupTasks={pickupTasks}
               supplyRequests={operatorSupplyRequests}
-              loading={tasksQuery.isLoading || operatorSupplyQuery.isLoading}
-              error={tasksQuery.error ?? operatorSupplyQuery.error ?? null}
+              loading={tasksQuery.isLoading}
+              error={tasksQuery.error ?? null}
               busy={busy}
               cancelPickupPendingId={
                 cancelPickupMut.isPending ? cancelPickupMut.variables : null
@@ -262,7 +261,9 @@ export function OperatorMachinePageView(vm: OperatorMachinePageViewModel) {
           <ModalActions
             onCancel={() => setCancelSupplyId(null)}
             submitLabel={
-              cancelSupplyMut.isPending ? 'Cancelando…' : 'Confirmar cancelamento'
+              cancelSupplyMut.isPending
+                ? 'Cancelando…'
+                : 'Confirmar cancelamento'
             }
             onSubmit={() => {
               if (cancelSupplyId) {
