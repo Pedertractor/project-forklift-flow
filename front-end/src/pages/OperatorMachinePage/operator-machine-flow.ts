@@ -419,12 +419,12 @@ export const NEXT_PALLET_FLOW_STEPS = [
 
 /** Retirada + abastecimento: próximo prisma e depois retirada. */
 /**
- * «Aguardando abastecimento» cobre montagem/preparo do pallet e segue até a
+ * «Montagem do pallet» cobre montagem/preparo do pallet e segue até a
  * máquina estar em ABASTECER (`transportReadyAt`); então vai direto para
  * «Aguardando transporte».
  */
 export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS = [
-  { key: 'supply', title: 'Aguardando abastecimento' },
+  { key: 'supply', title: 'Montagem do pallet' },
   { key: 'awaiting-deliver', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho...' },
   { key: 'deliver', title: 'Entrega na máquina' },
@@ -434,8 +434,8 @@ export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS = [
 
 /** Mesmas chaves de `PICKUP_WITH_REPLENISHMENT_FLOW_STEPS`, títulos curtos (monitor TV). */
 export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS_TV = [
-  { key: 'supply', title: 'Abastecimento' },
-  { key: 'awaiting-deliver', title: 'Aguardando' },
+  { key: 'supply', title: 'Montagem do pallet' },
+  { key: 'awaiting-deliver', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho' },
   { key: 'deliver', title: 'Entrega' },
   { key: 'removing', title: 'Retirada' },
@@ -505,7 +505,7 @@ function supplyOnlyPhaseStatuses(
  * mesmo transporte já faz a retirada logo após a entrega, então não há etapa
  * «Aguardando retirada».
  *
- * 1 Aguardando abastecimento (montagem/preparo até a máquina estar em ABASTECER) ·
+ * 1 Montagem do pallet (montagem/preparo até a máquina estar em ABASTECER) ·
  * 2 Aguardando transporte · 3 A caminho... · 4 Entrega na máquina ·
  * 5 Retirada em curso · 6 Expedição
  */

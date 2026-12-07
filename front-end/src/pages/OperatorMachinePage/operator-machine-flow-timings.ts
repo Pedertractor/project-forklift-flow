@@ -54,7 +54,7 @@ export function supplyOnlyFlowStepTimings(
 }
 
 /**
- * Abastecimento (montagem/preparo até a máquina em ABASTECER) → Aguardando →
+ * Montagem do pallet (até a máquina em ABASTECER) → Aguardando transporte →
  * A caminho → Entrega → Retirada (logo após a entrega) → Expedição.
  */
 export function pickupWithReplenishmentFlowStepTimings(
