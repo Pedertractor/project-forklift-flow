@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
+import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
 import { Card } from '@/components/ui/card';
 import { OPERATOR_MACHINE_OPERATION_PATH } from '@/constants/operator-machine-routes';
 import { ENV } from '@/constants/env';
-import { formatReplenishmentMovementCubeDisplay } from '@/constants/operator-machine-replenishment';
 import { cn } from '@/lib/utils';
 import type { OperatorPickupProgressPhase } from '@/types/operator-machine.types';
 import type { OperatorMachinePickupProgressPageViewModel } from './useOperatorMachinePickupProgressPage';
@@ -180,11 +180,13 @@ export function OperatorMachinePickupProgressPageView(
               <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                 Prisma / pallet
               </p>
-              <p className="mt-1 font-mono text-lg font-semibold text-zinc-900">
-                {formatReplenishmentMovementCubeDisplay(
-                  data.request.movementCube,
-                )}
-              </p>
+              <div className="mt-2">
+                <PrismaCube
+                  value={data.request.movementCube}
+                  className="h-auto w-16"
+                  textClassName="text-lg font-semibold text-zinc-900"
+                />
+              </div>
               <p className="mt-3 text-sm text-zinc-600">
                 Transporte previsto:{' '}
                 <strong className="text-zinc-900">{data.transportLabel}</strong>

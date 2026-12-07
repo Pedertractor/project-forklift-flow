@@ -6,3 +6,8 @@ export function formatReplenishmentMovementCubeDisplay(cube: string): string {
     ? 'A definir (abastecimento)'
     : cube;
 }
+
+/** Código curto de prisma (ex.: A20) — cabe no cubo ilustrado; textos como «A definir» não. */
+export function isPrismaCubeCode(value: string): boolean {
+  return /^[A-Za-z0-9-]{1,6}$/.test(value.trim());
+}

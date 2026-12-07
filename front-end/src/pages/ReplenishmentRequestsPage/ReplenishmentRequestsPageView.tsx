@@ -1,4 +1,5 @@
 import { MachineMetaText } from '@/components/machines/MachineMetaText';
+import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
 import { Button } from '@/components/ui/brand-button';
 import { ModalActions, SimpleModal } from '@/components/crud/SimpleModal';
 import { ReplenishmentCreateWizardModal } from './ReplenishmentCreateWizardModal';
@@ -626,8 +627,8 @@ export function ReplenishmentRequestsPageView(
             </div>
             <div>
               <dt className="text-xs font-medium text-zinc-500">Prisma</dt>
-              <dd className="mt-0.5 font-mono text-zinc-900">
-                {detailRow.movementCube}
+              <dd className="mt-1">
+                <PrismaCube value={detailRow.movementCube} className="h-auto w-14" />
               </dd>
             </div>
             <div>

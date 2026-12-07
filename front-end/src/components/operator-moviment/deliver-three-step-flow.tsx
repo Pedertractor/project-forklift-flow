@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { routeFlowStepLucideIcon } from '@/components/operator-moviment/route-flow-icons';
 import type { RouteFlowStepId } from '@/components/operator-moviment/route-flow-icons';
 import { type RouteFlowDetailItem } from '@/components/operator-moviment/route-flow-step-details';
-import { CubeValueSvg } from '@/components/operator-moviment/cube-value-svg';
+import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
 import { cn } from '@/lib/utils';
 import { formatMachineMetaLine } from '@/utils/machine-display';
 import { AlertTriangle, Road, Truck } from 'lucide-react';
@@ -151,7 +151,7 @@ export function DeliverFlowMachineCubeHighlight({
                 -
               </span>
             ) : null}
-            <CubeValueSvg
+            <PrismaCube
               value={cube}
               className="h-8 w-auto phone-landscape:h-7 md:h-9 lg:h-10 xl:h-11"
             />
@@ -677,7 +677,7 @@ function FlowStepColumn({
           {step.label}
         </p>
         {step.stepId === 'receiving' && cube ? (
-          <CubeValueSvg
+          <PrismaCube
             value={cube}
             className={cn(
               'h-auto',
@@ -743,7 +743,7 @@ function FlowStepVerticalRow({
               {step.label}
             </p>
             {step.stepId === 'receiving' && cube ? (
-              <CubeValueSvg
+              <PrismaCube
                 value={cube}
                 className={cn('mt-1 h-auto', large ? 'w-12' : 'w-10')}
               />
