@@ -18,13 +18,17 @@ export interface OperatorMachineSupplyRequestListItem {
     status: string;
     acceptedBySupply: boolean;
     preparedAt: string | null;
+    transportReadyAt?: string | null;
     isCritical: boolean;
   } | null;
   machine: {
     id: string;
     name: string;
     sectorId: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
     typeMachine: { id: string; name: string; urlImage: string };
+    tooling?: { id: string; name: string }[];
   };
   requestedBy: {
     id: string;
@@ -39,6 +43,16 @@ export interface OperatorMachineSupplyRequestListItem {
     movementCube: string;
     status: string;
   } | null;
+  tooling?: { id: string; name: string } | null;
+  toolingId?: string | null;
+}
+
+export interface MachineToolingListItem {
+  id: string;
+  name: string;
+  machineId: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface MovimentPalletTaskPickupSummary {

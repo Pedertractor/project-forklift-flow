@@ -1,12 +1,16 @@
 import type { FastifyInstance } from 'fastify'
 import {
+  deleteToolingForOperator,
   deleteUnbindOperatorMachine,
   getListMachineTasksForOperator,
   getListMachinesForOperator,
   getListOperatorSupplyRequestsForOperator,
+  getListToolingsForOperator,
   getOperatorCurrentMachineHandler,
   postBindOperatorMachine,
   postCancelPickupRequest,
+  postCancelSupplyRequest,
+  postCreateToolingForOperator,
   postRequestPickupOnly,
   postRequestPickupWithReplenishment,
   postRequestSupplyOnly,
@@ -79,12 +83,40 @@ export async function registerOperatorMachineRoutes(fastify: FastifyInstance) {
         },
         postRequestSupplyOnly,
       )
+      router.get(
+        '/toolings',
+        {
+          preHandler: [fastify.authenticate, requireOperatorMachineRole()],
+        },
+        getListToolingsForOperator,
+      )
+      router.post(
+        '/toolings',
+        {
+          preHandler: [fastify.authenticate, requireOperatorMachineRole()],
+        },
+        postCreateToolingForOperator,
+      )
+      router.delete(
+        '/toolings/:toolingId',
+        {
+          preHandler: [fastify.authenticate, requireOperatorMachineRole()],
+        },
+        deleteToolingForOperator,
+      )
       router.post(
         '/pickup-tasks/:pickupTaskId/cancel',
         {
           preHandler: [fastify.authenticate, requireOperatorMachineRole()],
         },
         postCancelPickupRequest,
+      )
+      router.post(
+        '/supply-requests/:supplyRequestId/cancel',
+        {
+          preHandler: [fastify.authenticate, requireOperatorMachineRole()],
+        },
+        postCancelSupplyRequest,
       )
     },
     { prefix: '/operator-machine' },

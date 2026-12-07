@@ -1,3 +1,5 @@
+import type { MachineStreetBrief } from '@/types/machine.types';
+
 export type MachineTaskStatusValue =
   | 'CREATED'
   | 'ASSIGNED'
@@ -6,6 +8,15 @@ export type MachineTaskStatusValue =
   | 'CANCELED';
 
 export type TypeMovimentPalletValue = 'FORKLIFT' | 'ANY';
+
+/** Equipamento efetivo do operador de transporte (`User.isOperating` / `operatedWith`). */
+export type TaskOperatedWithValue = 'FORKLIFT' | 'PALLET_TRUCK';
+
+export interface TaskAssignedOperatorBrief {
+  id: string;
+  name: string;
+  isOperating: TaskOperatedWithValue | null;
+}
 
 export interface DeliveryTaskListItem {
   id: string;
@@ -18,8 +29,15 @@ export interface DeliveryTaskListItem {
   acceptedBySupply: boolean;
   supplyAcceptedAt: string | null;
   preparedAt: string | null;
+  /** Pallet preparado E máquina em ABASTECER: início de «Aguardando transporte». */
+  transportReadyAt?: string | null;
   requestedById: string;
+  assignedOperatorId?: string | null;
+  /** @deprecated Prefer `assignedOperatorId`. */
   assignedMovimentPalletId: string | null;
+  /** Equipamento usado no aceite do transporte. */
+  operatedWith?: TaskOperatedWithValue | null;
+  assignedOperator?: TaskAssignedOperatorBrief | null;
   createdAt: string;
   updatedAt: string;
   assignedAt: string | null;
@@ -37,6 +55,9 @@ export interface DeliveryTaskListItem {
     name: string;
     userId?: string | null;
     sectorId?: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: MachineStreetBrief | null;
     typeMachine?: { id: string; name: string };
     sector?: { id: string; typeSector: string };
   };
@@ -49,9 +70,20 @@ export interface PickupTaskListItem {
   isCritical: boolean;
   status: MachineTaskStatusValue;
   statusSince: string;
-  triggersReplenishment: boolean;
+  /**
+   * Vínculo explícito e único com o aviso de abastecimento que forma o
+   * continuum "Entrega + Retirada" desta retirada (substitui a antiga flag
+   * `triggersReplenishment`, reinferida por heurística). `null` = retirada
+   * avulsa, sem nenhum vínculo.
+   */
+  linkedSupplyRequestId: string | null;
   requestedById: string;
+  assignedOperatorId?: string | null;
+  /** @deprecated Prefer `assignedOperatorId`. */
   assignedMovimentPalletId: string | null;
+  /** Equipamento usado no aceite do transporte. */
+  operatedWith?: TaskOperatedWithValue | null;
+  assignedOperator?: TaskAssignedOperatorBrief | null;
   createdAt: string;
   updatedAt: string;
   assignedAt: string | null;
@@ -59,5 +91,8 @@ export interface PickupTaskListItem {
   machine?: {
     id: string;
     name: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: MachineStreetBrief | null;
   };
 }

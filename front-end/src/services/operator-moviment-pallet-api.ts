@@ -15,6 +15,7 @@ import type {
   OperatorRequestDestinationBrief,
   OperatorRequestUserBrief,
   PriorityLevelApi,
+  TripStandalonePickupApi,
   TripSuggestionsResponse,
   TypeMovimentPalletApi,
 } from '@/types/operator-moviment-pallet.types';
@@ -36,6 +37,9 @@ function mapMachineToDestination(
     id: machine?.id ?? machineId,
     name: machine?.name ?? '—',
     userId: machine?.userId ?? null,
+    assetNumber: machine?.assetNumber ?? null,
+    pillar: machine?.pillar ?? null,
+    machineStreet: machine?.machineStreet ?? null,
     typeMachine: machine?.typeMachine ?? { id: '', name: '' },
     sector: machine?.sector ?? {
       id: machine?.sectorId ?? '',
@@ -84,7 +88,7 @@ function mapDeliveryToTaskItem(task: DeliveryTaskApiRow): OperatorPickupTaskQueu
     isCritical: task.isCritical,
     status: task.status,
     statusSince: task.statusSince,
-    triggersReplenishment: false,
+    linkedSupplyRequestId: null,
     requestedById: task.requestedById,
     assignedOperatorId:
       task.assignedOperatorId ?? task.assignedMovimentPalletId ?? null,
@@ -303,20 +307,54 @@ export async function fetchOperatorMyTasks(): Promise<OperatorMovimentTaskItem[]
 
 type TripSuggestionApiRow = {
   kind: string;
-  machine: { id: string; name: string };
+  machine: {
+    id: string;
+    name: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: OperatorRequestDestinationBrief['machineStreet'];
+  };
   effectiveCritical?: boolean;
+  preferredMachine?: boolean;
   message: string;
   deliverTask: DeliveryTaskApiRow;
   pickupTask: PickupTaskApiRow;
   tripSuggestion: TripSuggestionsResponse['suggestions'][0]['tripSuggestion'];
 };
 
+function enrichTripSuggestionMachine(
+  machine: {
+    id: string;
+    name: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: OperatorRequestDestinationBrief['machineStreet'];
+  },
+  destination?: OperatorRequestDestinationBrief,
+): TripStandalonePickupApi['machine'] {
+  return {
+    id: machine.id,
+    name: machine.name,
+    assetNumber: machine.assetNumber ?? destination?.assetNumber ?? null,
+    pillar: machine.pillar ?? destination?.pillar ?? null,
+    machineStreet:
+      machine.machineStreet ?? destination?.machineStreet ?? null,
+  };
+}
+
 type TripStandalonePickupApiRow = {
   kind: string;
   typeMovimentPallet?: TypeMovimentPalletApi;
   effectiveCritical?: boolean;
+  preferredMachine?: boolean;
   deferRecommended?: boolean;
-  machine: { id: string; name: string };
+  machine: {
+    id: string;
+    name: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: OperatorRequestDestinationBrief['machineStreet'];
+  };
   message: string;
   pickupTask: PickupTaskApiRow;
 };
@@ -325,6 +363,7 @@ type TripStandaloneDeliverApiRow = {
   kind: string;
   typeMovimentPallet?: TypeMovimentPalletApi;
   effectiveCritical?: boolean;
+  preferredMachine?: boolean;
   deferRecommended?: boolean;
   machine: { id: string; name: string };
   message: string;
@@ -337,7 +376,12 @@ export async function fetchOperatorTripSuggestions(): Promise<TripSuggestionsRes
     suggestions?: TripSuggestionApiRow[];
     standalonePickupTasks?: TripStandalonePickupApiRow[];
     standaloneDeliverTasks?: TripStandaloneDeliverApiRow[];
-    priorityContext?: { hasCritical?: boolean; hint?: string };
+    priorityContext?: {
+      hasCritical?: boolean;
+      hasPreferredMachine?: boolean;
+      lastCompletedTaskKind?: 'DELIVER' | 'PICKUP' | null;
+      hint?: string;
+    };
   }>(API_ENDPOINTS.OPERATOR_MOVIMENT_PALLET.TRIP_SUGGESTIONS, { method: 'GET' });
 
   if (!res) {
@@ -345,46 +389,72 @@ export async function fetchOperatorTripSuggestions(): Promise<TripSuggestionsRes
       suggestions: [],
       standalonePickupTasks: [],
       standaloneDeliverTasks: [],
-      priorityContext: { mostUrgentOpenInSector: null },
+      priorityContext: {
+        mostUrgentOpenInSector: null,
+        lastCompletedTaskKind: null,
+      },
     };
   }
 
   return {
-    suggestions: (res.suggestions ?? []).map((s) => ({
-      kind: 'COMBINE_DELIVER_AND_PICKUP_AT_MACHINE' as const,
-      typeMovimentPallet: 'FORKLIFT' as const,
-      effectivePriority: (s.effectiveCritical ? 'VERY_HIGH' : 'NORMAL') as PriorityLevelApi,
-      deferRecommended: false,
-      machine: s.machine,
-      message: s.message,
-      suggestedOrder: [],
-      deliverTask: mapDeliveryToTaskItem(s.deliverTask),
-      pickupTask: mapPickupTaskToQueueItem(s.pickupTask),
-      tripSuggestion: s.tripSuggestion,
-    })),
-    standalonePickupTasks: (res.standalonePickupTasks ?? []).map((row) => ({
-      kind: 'PICKUP_ONLY_AT_MACHINE' as const,
-      typeMovimentPallet: (row.typeMovimentPallet ?? 'FORKLIFT') as TypeMovimentPalletApi,
-      effectivePriority: (row.effectiveCritical ? 'VERY_HIGH' : 'NORMAL') as PriorityLevelApi,
-      deferRecommended: row.deferRecommended ?? false,
-      machine: row.machine,
-      message: row.message,
-      suggestedOrder: [],
-      pickupTask: mapPickupTaskToQueueItem(row.pickupTask),
-    })),
-    standaloneDeliverTasks: (res.standaloneDeliverTasks ?? []).map((row) => ({
-      kind: 'DELIVER_ONLY_TO_MACHINE' as const,
-      typeMovimentPallet: (row.typeMovimentPallet ?? 'FORKLIFT') as TypeMovimentPalletApi,
-      effectivePriority: (row.effectiveCritical ? 'VERY_HIGH' : 'NORMAL') as PriorityLevelApi,
-      deferRecommended: row.deferRecommended ?? false,
-      machine: row.machine,
-      message: row.message,
-      suggestedOrder: [],
-      requestId: row.requestId,
-      deliverTask: mapDeliveryToTaskItem(row.deliverTask),
-    })),
+    suggestions: (res.suggestions ?? []).map((s) => {
+      const deliverTask = mapDeliveryToTaskItem(s.deliverTask);
+      const pickupTask = mapPickupTaskToQueueItem(s.pickupTask);
+      return {
+        kind: 'COMBINE_DELIVER_AND_PICKUP_AT_MACHINE' as const,
+        typeMovimentPallet: 'FORKLIFT' as const,
+        effectivePriority: (s.effectiveCritical ? 'VERY_HIGH' : 'NORMAL') as PriorityLevelApi,
+        preferredMachine: Boolean(s.preferredMachine),
+        deferRecommended: false,
+        machine: enrichTripSuggestionMachine(
+          s.machine,
+          deliverTask.request.destination ?? pickupTask.request.destination,
+        ),
+        message: s.message,
+        suggestedOrder: [],
+        deliverTask,
+        pickupTask,
+        tripSuggestion: s.tripSuggestion,
+      };
+    }),
+    standalonePickupTasks: (res.standalonePickupTasks ?? []).map((row) => {
+      const pickupTask = mapPickupTaskToQueueItem(row.pickupTask);
+      return {
+        kind: 'PICKUP_ONLY_AT_MACHINE' as const,
+        typeMovimentPallet: (row.typeMovimentPallet ?? 'FORKLIFT') as TypeMovimentPalletApi,
+        effectivePriority: (row.effectiveCritical ? 'VERY_HIGH' : 'NORMAL') as PriorityLevelApi,
+        preferredMachine: Boolean(row.preferredMachine),
+        deferRecommended: row.deferRecommended ?? false,
+        machine: enrichTripSuggestionMachine(
+          row.machine,
+          pickupTask.request.destination,
+        ),
+        message: row.message,
+        suggestedOrder: [],
+        pickupTask,
+      };
+    }),
+    standaloneDeliverTasks: (res.standaloneDeliverTasks ?? []).map((row) => {
+      const deliverTask = mapDeliveryToTaskItem(row.deliverTask);
+      return {
+        kind: 'DELIVER_ONLY_TO_MACHINE' as const,
+        typeMovimentPallet: (row.typeMovimentPallet ?? 'FORKLIFT') as TypeMovimentPalletApi,
+        effectivePriority: (row.effectiveCritical ? 'VERY_HIGH' : 'NORMAL') as PriorityLevelApi,
+        preferredMachine: Boolean(row.preferredMachine),
+        deferRecommended: row.deferRecommended ?? false,
+        machine: enrichTripSuggestionMachine(
+          row.machine,
+          deliverTask.request.destination,
+        ),
+        message: row.message,
+        suggestedOrder: [],
+        requestId: row.requestId,
+        deliverTask,
+      };
+    }),
     priorityContext: {
       mostUrgentOpenInSector: res.priorityContext?.hasCritical ? 'VERY_HIGH' : null,
+      lastCompletedTaskKind: res.priorityContext?.lastCompletedTaskKind ?? null,
       hint: res.priorityContext?.hint,
     },
   };

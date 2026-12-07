@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { OPERATOR_MACHINE_TASKS_QUERY_KEY } from '@/lib/operator-machine-realtime-cache';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { toastApiError } from '@/lib/toast-helpers';
@@ -11,9 +12,16 @@ import {
   fetchReplenishmentRequests,
   updateReplenishmentRequest,
 } from '@/services/machine-replenishment-requests-api';
-import { fetchMachines } from '@/services/machines-api';
+import {
+  fetchMachines,
+  createMachineTooling,
+  deleteMachineTooling,
+  fetchMachineToolings,
+  updateMachineTooling,
+} from '@/services/machines-api';
 import { fetchMovimentPallets } from '@/services/moviment-pallets-api';
 import { useAuthStore } from '@/store/auth.store';
+import { hasAdminPrivileges } from '@/types/role.types';
 import { buildEquipmentColumnStats } from './replenishment-equipment-status';
 import type { MachineListItem } from '@/types/machine.types';
 import type { ReplenishmentMovimentType } from '@/types/replenishment-moviment.types';
@@ -64,11 +72,14 @@ export function useReplenishmentRequestsPage() {
   const token = useAuthStore((s) => s.token);
   const user = useAuthStore((s) => s.user);
 
+  const isAdmin = hasAdminPrivileges(user?.role);
+  const machinesScopeKey = isAdmin ? 'all' : (user?.sectorId ?? '');
+
   const machinesQuery = useQuery({
-    queryKey: ['machines', user?.sectorId ?? ''],
+    queryKey: ['machines', machinesScopeKey],
     queryFn: () =>
       fetchMachines({
-        sectorId: user?.sectorId ?? undefined,
+        ...(isAdmin ? {} : { sectorId: user?.sectorId ?? undefined }),
       }),
     enabled: apiReady,
   });
@@ -76,7 +87,7 @@ export function useReplenishmentRequestsPage() {
   const machinesForSelect: MachineListItem[] = machinesQuery.data ?? [];
 
   const [statusFilter, setStatusFilter] = useState('');
-  const [onlyMySector, setOnlyMySector] = useState(true);
+  const [onlyMySector, setOnlyMySector] = useState(!isAdmin);
 
   const listQuery = useQuery({
     queryKey: ['machine-replenishment-requests', statusFilter],
@@ -87,7 +98,7 @@ export function useReplenishmentRequestsPage() {
     enabled: apiReady,
   });
 
-  const hasSector = Boolean(user?.sectorId);
+  const hasSector = isAdmin || Boolean(user?.sectorId);
 
   const pendingPreparationQuery = useQuery({
     queryKey: ['replenishment', 'pending-preparation'],
@@ -138,8 +149,13 @@ export function useReplenishmentRequestsPage() {
     setHistoryDates([]);
   }, []);
 
-  const equipmentSectorId =
-    onlyMySector && user?.sectorId ? user.sectorId : undefined;
+  // Abastecedor/líder: sempre o próprio setor.
+  // Admin: todos, ou só o setor se «apenas meu setor» estiver marcado.
+  const equipmentSectorId = isAdmin
+    ? onlyMySector && user?.sectorId
+      ? user.sectorId
+      : undefined
+    : (user?.sectorId ?? undefined);
 
   const equipmentQuery = useQuery({
     queryKey: [
@@ -152,7 +168,7 @@ export function useReplenishmentRequestsPage() {
         ...(equipmentSectorId ? { sectorId: equipmentSectorId } : {}),
         includeTaskAvailability: true,
       }),
-    enabled: apiReady && Boolean(equipmentSectorId),
+    enabled: apiReady && (isAdmin || Boolean(user?.sectorId)),
     refetchInterval: 15_000,
   });
 
@@ -213,6 +229,47 @@ export function useReplenishmentRequestsPage() {
     useState<PriorityLevelValue>('NORMAL');
   const [isCritical, setIsCritical] = useState(false);
 
+  const toolingsQuery = useQuery({
+    queryKey: ['machines', destinationId, 'toolings'],
+    queryFn: () => fetchMachineToolings(destinationId),
+    enabled: apiReady && createOpen && destinationId.trim() !== '',
+  });
+
+  const invalidateToolings = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: ['machines', destinationId, 'toolings'],
+    });
+  }, [destinationId, queryClient]);
+
+  const createToolingMut = useMutation({
+    mutationFn: (name: string) => createMachineTooling(destinationId, name),
+    onSuccess: () => {
+      invalidateToolings();
+      toast.success('Ferramental cadastrado.');
+    },
+    onError: toastApiError,
+  });
+
+  const updateToolingMut = useMutation({
+    mutationFn: ({ toolingId, name }: { toolingId: string; name: string }) =>
+      updateMachineTooling(destinationId, toolingId, name),
+    onSuccess: () => {
+      invalidateToolings();
+      toast.success('Ferramental atualizado.');
+    },
+    onError: toastApiError,
+  });
+
+  const deleteToolingMut = useMutation({
+    mutationFn: (toolingId: string) =>
+      deleteMachineTooling(destinationId, toolingId),
+    onSuccess: () => {
+      invalidateToolings();
+      toast.success('Ferramental removido.');
+    },
+    onError: toastApiError,
+  });
+
   const resetForm = useCallback(() => {
     setDestinationId('');
     setMovementCube('');
@@ -264,9 +321,11 @@ export function useReplenishmentRequestsPage() {
         queryKey: ['replenishment', 'pending-preparation'],
       });
       void queryClient.invalidateQueries({
-        queryKey: ['operator-machine', 'operator-supply-requests'],
+        queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
-      void queryClient.invalidateQueries({ queryKey: ['sector-transport-operators'] });
+      void queryClient.invalidateQueries({
+        queryKey: ['sector-transport-operators'],
+      });
       setCreateOpen(false);
       resetForm();
       toast.success('Solicitação criada.');
@@ -301,7 +360,7 @@ export function useReplenishmentRequestsPage() {
         queryKey: ['replenishment', 'pending-preparation'],
       });
       void queryClient.invalidateQueries({
-        queryKey: ['operator-machine', 'operator-supply-requests'],
+        queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
       setEditRow(null);
       resetForm();
@@ -320,7 +379,7 @@ export function useReplenishmentRequestsPage() {
         queryKey: ['replenishment', 'pending-preparation'],
       });
       void queryClient.invalidateQueries({
-        queryKey: ['operator-machine', 'operator-supply-requests'],
+        queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
       setDeleteRow(null);
       toast.success('Solicitação excluída.');
@@ -329,7 +388,12 @@ export function useReplenishmentRequestsPage() {
   });
 
   const busy =
-    createMut.isPending || updateMut.isPending || deleteMut.isPending;
+    createMut.isPending ||
+    updateMut.isPending ||
+    deleteMut.isPending ||
+    createToolingMut.isPending ||
+    updateToolingMut.isPending ||
+    deleteToolingMut.isPending;
   const createError =
     createMut.error instanceof Error ? createMut.error.message : null;
   const updateError =
@@ -382,6 +446,24 @@ export function useReplenishmentRequestsPage() {
     setPriorityLevel,
     isCritical,
     setIsCritical,
+    toolings: toolingsQuery.data ?? [],
+    toolingsLoading: toolingsQuery.isLoading,
+    createTooling: async (name: string) => {
+      await createToolingMut.mutateAsync(name);
+    },
+    createToolingPending: createToolingMut.isPending,
+    updateTooling: async (toolingId: string, name: string) => {
+      await updateToolingMut.mutateAsync({ toolingId, name });
+    },
+    updateToolingPendingId: updateToolingMut.isPending
+      ? (updateToolingMut.variables?.toolingId ?? null)
+      : null,
+    deleteTooling: async (toolingId: string) => {
+      await deleteToolingMut.mutateAsync(toolingId);
+    },
+    deleteToolingPendingId: deleteToolingMut.isPending
+      ? (deleteToolingMut.variables ?? null)
+      : null,
     openCreate,
     openEdit,
     createMut,

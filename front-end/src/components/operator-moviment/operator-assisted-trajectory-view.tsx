@@ -1,17 +1,18 @@
 import {
   DeliverFlowActivitySubtitle,
   DeliverFlowCard,
+  DeliverFlowActivityKindLabel,
   DeliverThreeStepFlow,
   type DeliverFlowStepConfig,
 } from '@/components/operator-moviment/deliver-three-step-flow';
 import {
   expeditionAreaDetail,
   goToReceivingDetail,
-  machineLocationDetail,
   prismaDetail,
   receivingAreaDetail,
   type RouteFlowDetailItem,
 } from '@/components/operator-moviment/route-flow-step-details';
+import { machineLocationDetailItems } from '@/utils/machine-display';
 import { formatReplenishmentMovementCubeDisplay } from '@/constants/operator-machine-replenishment';
 import {
   formatTaskDate,
@@ -33,6 +34,9 @@ import { CheckCircle2, ClipboardList, Route, Timer } from 'lucide-react';
 interface TaskRouteGroup {
   machineId: string;
   machineName: string;
+  machineAssetNumber: string | null;
+  machinePillar: string | null;
+  machineStreet: OperatorMovimentTaskItem['request']['destination']['machineStreet'];
   priority: OperatorMovimentTaskItem['request']['priorityLevel'];
   deliverTask: OperatorMovimentTaskItem | null;
   pickupTask: OperatorMovimentTaskItem | null;
@@ -53,6 +57,9 @@ function groupOpenTasks(tasks: OperatorMovimentTaskItem[]): TaskRouteGroup[] {
       group = {
         machineId: dest.id,
         machineName: dest.name,
+        machineAssetNumber: dest.assetNumber ?? null,
+        machinePillar: dest.pillar ?? null,
+        machineStreet: dest.machineStreet ?? null,
         priority: task.request.priorityLevel,
         deliverTask: null,
         pickupTask: null,
@@ -159,7 +166,11 @@ function buildOpenTaskSteps(
     group.pickupTask !== null &&
     canCompleteMovimentPickup(group.pickupTask, operatorUserId);
   const deliverCube = group.deliverTask?.request.movementCube;
-  const machineDetails = [machineLocationDetail(group.machineName)];
+  const machineDetails = machineLocationDetailItems({
+    name: group.machineName,
+    assetNumber: group.machineAssetNumber,
+    pillar: group.machinePillar,
+  });
   const isCombinedRoute = isCombinedRouteGroup(group, allTasks);
 
   if (deliverOpen && pickupOpen && isCombinedRoute) {
@@ -260,7 +271,10 @@ function AssistedRouteActivityMeta({
   return (
     <div className="grid grid-cols-1 gap-2 border-t border-zinc-100 bg-zinc-50/60 px-5 py-3 text-xs sm:grid-cols-3 sm:px-8">
       <span className="flex items-center gap-1.5 text-zinc-600">
-        <ClipboardList className="size-3.5 shrink-0 text-zinc-400" aria-hidden />
+        <ClipboardList
+          className="size-3.5 shrink-0 text-zinc-400"
+          aria-hidden
+        />
         <span>
           Solicitado:{' '}
           <span className="font-medium text-zinc-900">
@@ -317,7 +331,6 @@ function AssistedRouteCard({
     pickupOpen,
     isCombinedRoute,
   );
-  const isPickupActivity = pickupOpen && !deliverOpen;
   const isCritical = isCriticalPriority(group.priority);
   const activeTask = deliverOpen
     ? group.deliverTask
@@ -330,18 +343,27 @@ function AssistedRouteCard({
       <div className="px-5 py-4 sm:px-8">
         {activitySubtitle ? (
           <DeliverFlowActivitySubtitle
-            start={
-              isPickupActivity ? (
-                <span className="truncate text-brand">{group.machineName}</span>
-              ) : undefined
-            }
+            typography="large"
+            cube={deliverOpen ? deliverCubeDisplay : undefined}
+            machine={{
+              machineName: group.machineName,
+              assetNumber: group.machineAssetNumber,
+              pillar: group.machinePillar,
+              machineStreet: group.machineStreet,
+            }}
           >
-            {activitySubtitle}
+            <DeliverFlowActivityKindLabel
+              kind={deliverOpen ? 'deliver' : 'pickup'}
+            >
+              {activitySubtitle}
+            </DeliverFlowActivityKindLabel>
           </DeliverFlowActivitySubtitle>
         ) : null}
-        <DeliverThreeStepFlow steps={steps} cube={deliverCubeDisplay} />
+        <DeliverThreeStepFlow steps={steps} />
       </div>
-      {activeTask ? <AssistedRouteActivityMeta activeTask={activeTask} /> : null}
+      {activeTask ? (
+        <AssistedRouteActivityMeta activeTask={activeTask} />
+      ) : null}
       {isCritical ? (
         <div className="border-t border-zinc-100 bg-zinc-50/80 px-5 py-3 text-center text-xs font-medium text-amber-900">
           Tarefa crítica em andamento

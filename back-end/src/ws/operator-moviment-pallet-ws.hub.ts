@@ -22,7 +22,10 @@ type WsPayload = Record<string, unknown> & {
   affectedUserId?: string | null
 }
 
-type WsClient = OperatorMovimentPalletWsClientContext & { socket: WebSocket }
+type WsClient = OperatorMovimentPalletWsClientContext & {
+  socket: WebSocket
+  alive: boolean
+}
 
 const clients = new Set<WsClient>()
 
@@ -34,12 +37,18 @@ const SECTOR_QUEUE_EVENT_TYPES = new Set([
   'trip_suggestions_updated',
   'replenishment_request_created',
   'replenishment_queue_updated',
+  'machine_production_status_updated',
 ])
 
 const SUPPLY_REPLENISHMENT_EVENT_TYPES = new Set([
+  'operator_supply_request_canceled',
+  'transport_presence_updated',
+  'pickup_task_updated',
   'operator_supply_request_created',
   'delivery_task_created',
   'delivery_task_updated',
+  'machine_production_status_updated',
+  'machine_tooling_updated',
 ])
 
 const MACHINE_OPERATOR_EVENT_TYPES = new Set([
@@ -47,9 +56,15 @@ const MACHINE_OPERATOR_EVENT_TYPES = new Set([
   'pickup_task_updated',
   'replenishment_status_updated',
   'machine_operator_updated',
+  'machine_production_status_updated',
+  'machine_tooling_updated',
 ])
 
-const MACHINE_CADASTRO_EVENT_TYPES = new Set(['machine_operator_updated'])
+const MACHINE_CADASTRO_EVENT_TYPES = new Set([
+  'machine_operator_updated',
+  'machine_production_status_updated',
+  'machine_tooling_updated',
+])
 
 /** Eventos de mudança de status de tarefa acompanhados no painel de supervisão. */
 const SUPERVISION_TASK_EVENT_TYPES = new Set([
@@ -59,8 +74,6 @@ const SUPERVISION_TASK_EVENT_TYPES = new Set([
 
 const MOVIMENT_OPERATOR_ROLES = new Set<RoleUser>([
   RoleUser.PALLET_TRANSPORTER,
-  RoleUser.ADMIN,
-  RoleUser.SUPERADMIN,
 ])
 
 const OPERATOR_MACHINE_ROLES = new Set<RoleUser>([
@@ -140,6 +153,11 @@ function matchesMachineOperator(client: WsClient, payload: WsPayload): boolean {
   if (payload.type === 'machine_operator_updated') {
     return payload.affectedUserId === client.userId
   }
+  if (payload.type === 'machine_production_status_updated') {
+    if (payload.operatorUserId && payload.operatorUserId === client.userId) {
+      return true
+    }
+  }
   if (payload.destinationUserId === client.userId) {
     return true
   }
@@ -207,15 +225,84 @@ function broadcast(payload: WsPayload): void {
   }
 }
 
+function isUserConnected(userId: string): boolean {
+  for (const client of clients) {
+    if (client.userId === userId && client.socket.readyState === WS_OPEN) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Operador de transporte entrou/saiu: atualiza a lista de equipamentos do abastecimento. */
+function notifyTransportPresence(entry: WsClient): void {
+  if (!MOVIMENT_OPERATOR_ROLES.has(entry.role) || !entry.sectorId) return
+  broadcast({ type: 'transport_presence_updated', sectorId: entry.sectorId })
+}
+
+const HEARTBEAT_MS = 20_000
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+
+/** Ping periódico: derruba conexões mortas (app fechado/rede caída sem close frame). */
+function startHeartbeat(): void {
+  if (heartbeatTimer) return
+  heartbeatTimer = setInterval(() => {
+    for (const client of [...clients]) {
+      if (!client.alive) {
+        client.socket.terminate()
+        continue
+      }
+      client.alive = false
+      try {
+        client.socket.ping()
+      } catch {
+        client.socket.terminate()
+      }
+    }
+  }, HEARTBEAT_MS)
+  heartbeatTimer.unref?.()
+}
+
+/** Logout explícito: encerra todas as conexões do usuário (outras abas/dispositivos). */
+export function operatorMovimentPalletWsDisconnectUser(userId: string): void {
+  for (const client of [...clients]) {
+    if (client.userId !== userId) continue
+    client.socket.terminate()
+    if (clients.delete(client) && !isUserConnected(userId)) {
+      notifyTransportPresence(client)
+    }
+  }
+}
+
+/** IDs dos usuários com ao menos um WebSocket aberto agora (presença online). */
+export function operatorMovimentPalletWsConnectedUserIds(): string[] {
+  const ids = new Set<string>()
+  for (const client of clients) {
+    if (client.socket.readyState === WS_OPEN) ids.add(client.userId)
+  }
+  return [...ids]
+}
+
 export function operatorMovimentPalletWsRegisterClient(
   socket: WebSocket,
   context: OperatorMovimentPalletWsClientContext,
 ): void {
-  const entry: WsClient = { socket, ...context }
+  const entry: WsClient = { socket, alive: true, ...context }
+  const wasOnline = isUserConnected(context.userId)
   clients.add(entry)
-  socket.on('close', () => {
-    clients.delete(entry)
+  startHeartbeat()
+  if (!wasOnline) notifyTransportPresence(entry)
+  socket.on('pong', () => {
+    entry.alive = true
   })
+  const onGone = () => {
+    if (!clients.delete(entry)) return
+    if (!isUserConnected(context.userId)) notifyTransportPresence(entry)
+  }
+  socket.on('close', onGone)
+  socket.on('error', onGone)
+  // Fechou antes do registro (handler async): não deixa o cliente "fantasma".
+  if (socket.readyState !== WS_OPEN) onGone()
 }
 
 export function operatorMovimentPalletWsBroadcastDeliveryTaskCreated(
@@ -235,6 +322,18 @@ export function operatorMovimentPalletWsBroadcastOperatorSupplyRequestCreated(
 ): void {
   broadcast({
     type: 'operator_supply_request_created' as const,
+    sectorId,
+    machineId,
+  })
+}
+
+/** Operador da máquina cancelou o aviso ao abastecimento (atualiza abastecedor e TV). */
+export function operatorMovimentPalletWsBroadcastOperatorSupplyRequestCanceled(
+  sectorId: string,
+  machineId: string,
+): void {
+  broadcast({
+    type: 'operator_supply_request_canceled' as const,
     sectorId,
     machineId,
   })
@@ -280,6 +379,45 @@ export function operatorMovimentPalletWsBroadcastMachineOperatorUpdated(
   })
 }
 
+export type MachineProductionStatusWsPayload = {
+  machineId: string
+  sectorId: string
+  productionStatus: string
+  operatorUserId: string | null
+}
+
+export function operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated(
+  payload: MachineProductionStatusWsPayload,
+): void {
+  broadcast({
+    type: 'machine_production_status_updated' as const,
+    destinationUserId: payload.operatorUserId,
+    ...payload,
+  })
+}
+
+export type MachineToolingWsAction = 'created' | 'updated' | 'deleted'
+
+export type MachineToolingWsPayload = {
+  machineId: string
+  sectorId: string
+  action: MachineToolingWsAction
+  toolingId: string
+  tooling: { id: string; name: string; machineId: string } | null
+  /** Operador vinculado à máquina (para entrega direta ao OPERATOR_MACHINE). */
+  operatorUserId?: string | null
+}
+
+export function operatorMovimentPalletWsBroadcastMachineToolingUpdated(
+  payload: MachineToolingWsPayload,
+): void {
+  broadcast({
+    type: 'machine_tooling_updated' as const,
+    destinationUserId: payload.operatorUserId ?? null,
+    ...payload,
+  })
+}
+
 export type DeliveryTaskRowForWs = {
   id: string
   status: MachineTaskStatus
@@ -292,6 +430,9 @@ export type DeliveryTaskRowForWs = {
   }
 }
 
+/** Motivo do vínculo retirada <-> abastecimento sendo notificado ao empilhadeirista. */
+export type PickupLinkNotifyReason = 'joined_active_delivery' | 'replenishment_linked'
+
 export type PickupTaskRowForWs = {
   id: string
   status: MachineTaskStatus
@@ -301,6 +442,17 @@ export type PickupTaskRowForWs = {
     userId: string | null
     sectorId: string
   }
+  /**
+   * Vínculo formado com um continuum de abastecimento já acatado pelo
+   * transporte — notifica o empilhadeirista responsável em vez do operador
+   * da máquina. `joined_active_delivery`: entrega já a caminho ganhou uma
+   * retirada anexada. `replenishment_linked`: retirada já aceita ganhou um
+   * aviso de abastecimento amarrado.
+   */
+  notifyReason?: PickupLinkNotifyReason
+  assignedOperatorId?: string | null
+  deliveryTaskId?: string | null
+  machineName?: string | null
 }
 
 export function operatorMovimentPalletWsNotifyPickupTaskChange(
@@ -316,7 +468,18 @@ export function operatorMovimentPalletWsNotifyPickupTaskChange(
     status: row.status,
     typeMovimentPallet,
     machineId: row.machine.id,
-    destinationUserId: row.machine.userId,
+    // Com vínculo pós-aceite: notifica o empilhadeirista; senão, o operador da máquina.
+    destinationUserId: row.notifyReason
+      ? (row.assignedOperatorId ?? null)
+      : row.machine.userId,
+    ...(row.notifyReason
+      ? {
+          reason: row.notifyReason,
+          assignedOperatorId: row.assignedOperatorId ?? null,
+          deliveryTaskId: row.deliveryTaskId ?? null,
+          machineName: row.machineName ?? null,
+        }
+      : {}),
   })
 
   if (

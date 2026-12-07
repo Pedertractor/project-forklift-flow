@@ -1,4 +1,6 @@
 import type { Prisma } from '../generated/prisma/client.js'
+import { transportReadyAtForPrepared } from '../utils/delivery-transport-ready.js'
+import { operatorMovimentPalletWsConnectedUserIds } from '../ws/operator-moviment-pallet-ws.hub.js'
 import {
   IsOperating,
   MachineTaskStatus,
@@ -17,7 +19,11 @@ import { operatorMachineSupplyRequestRepository } from '../repositories/operator
 import { machineRepository } from '../repositories/machine.repository.js'
 import { userRepository } from '../repositories/user.repository.js'
 import { prisma } from '../lib/prisma.js'
-import { syncTripSuggestionPairForMachine } from './trip-suggestion-sync.service.js'
+import { isAdminOrSuperAdmin } from '../utils/role-user.js'
+import {
+  bindLinkedPickupToDelivery,
+  syncTripSuggestionPairForMachine,
+} from './trip-suggestion-sync.service.js'
 import {
   operatorMovimentPalletWsBroadcastDeliveryTaskCreated,
   operatorMovimentPalletWsBroadcastQueueUpdated,
@@ -58,6 +64,9 @@ export async function createDeliveryTask(input: CreateDeliveryTaskInput) {
     acceptedBySupply: true,
     supplyAcceptedAt: now,
     preparedAt: markReady ? now : null,
+    transportReadyAt: markReady
+      ? transportReadyAtForPrepared(machine.productionStatus, now)
+      : null,
     requestedBy: { connect: { id: input.requestedById } },
     machine: { connect: { id: input.machineId } },
   }
@@ -88,23 +97,28 @@ export async function createDeliveryTask(input: CreateDeliveryTaskInput) {
     return task
   })
 
+  // Amarra à retirada explicitamente vinculada ao aviso desta entrega (se houver).
+  const bound = await bindLinkedPickupToDelivery({
+    machineId: machine.id,
+    deliverTaskId: row.id,
+    typeMovimentPallet: row.typeMovimentPallet,
+  })
+
   if (machine.sectorId) {
     operatorMovimentPalletWsBroadcastDeliveryTaskCreated(
       machine.sectorId,
       row.typeMovimentPallet,
     )
-  }
-
-  if (row.preparedAt && machine.sectorId) {
-    await syncTripSuggestionPairForMachine(machine.id)
-    operatorMovimentPalletWsBroadcastQueueUpdated(
-      machine.sectorId,
-      row.typeMovimentPallet,
-    )
-    operatorMovimentPalletWsBroadcastTripSuggestionsUpdated(
-      machine.sectorId,
-      row.typeMovimentPallet,
-    )
+    if (bound.synced || row.preparedAt) {
+      operatorMovimentPalletWsBroadcastQueueUpdated(
+        machine.sectorId,
+        row.typeMovimentPallet,
+      )
+      operatorMovimentPalletWsBroadcastTripSuggestionsUpdated(
+        machine.sectorId,
+        row.typeMovimentPallet,
+      )
+    }
   }
 
   return row
@@ -112,7 +126,20 @@ export async function createDeliveryTask(input: CreateDeliveryTaskInput) {
 
 export async function listPendingSupplyRequestsForUser(userId: string) {
   const user = await userRepository.findUniqueByIdWithSector(userId)
-  if (!user?.sectorId) {
+  if (!user) {
+    throw new OperatorWithoutSectorError(
+      'Usuario sem setor vinculado; necessario para listar solicitacoes.',
+    )
+  }
+
+  const crossSector = isAdminOrSuperAdmin(user.role)
+  if (crossSector) {
+    const operatorSupplyRequests =
+      await operatorMachineSupplyRequestRepository.findManyOpenAll()
+    return { operatorSupplyRequests }
+  }
+
+  if (!user.sectorId) {
     throw new OperatorWithoutSectorError(
       'Usuario sem setor vinculado; necessario para listar solicitacoes.',
     )
@@ -212,6 +239,9 @@ export async function markDeliveryTaskPrepared(taskId: string) {
   const updated = await deliveryTaskRepository.update(taskId, {
     preparedAt: now,
     statusSince: now,
+    transportReadyAt: current.machine
+      ? transportReadyAtForPrepared(current.machine.productionStatus, now)
+      : null,
   })
 
   const refreshed = await deliveryTaskRepository.findById(taskId)
@@ -219,6 +249,11 @@ export async function markDeliveryTaskPrepared(taskId: string) {
     operatorMovimentPalletWsNotifyDeliveryTaskChange(refreshed)
   }
 
+  await bindLinkedPickupToDelivery({
+    machineId: current.machineId,
+    deliverTaskId: updated.id,
+    typeMovimentPallet: updated.typeMovimentPallet,
+  })
   await syncTripSuggestionPairForMachine(current.machineId)
 
   const sectorId = current.machine.sectorId
@@ -274,17 +309,16 @@ async function countIncompleteAssignedTasksForOperator(
   return deliveryCount + pickupCount
 }
 
-/** Operadores com modo de operação ativo no setor (painel «Meios de locomoção»). */
+/** Operadores com modo de operação ativo (painel «Meios de locomoção»). */
 export async function listSectorTransportOperators(filters?: {
   sectorId?: string
 }) {
-  if (!filters?.sectorId) {
-    return [] as SectorTransportOperatorListItem[]
-  }
-
-  const operators = await userRepository.findManyOperatingTransportInSector(
-    filters.sectorId,
-  )
+  const allOperators = filters?.sectorId
+    ? await userRepository.findManyOperatingTransportInSector(filters.sectorId)
+    : await userRepository.findManyOperatingTransport()
+  // `isOperating` fica "preso" no banco: só lista quem está conectado agora.
+  const connectedUserIds = new Set(operatorMovimentPalletWsConnectedUserIds())
+  const operators = allOperators.filter((user) => connectedUserIds.has(user.id))
 
   return Promise.all(
     operators.map(async (user) => {

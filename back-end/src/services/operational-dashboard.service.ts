@@ -1,15 +1,27 @@
-import { endOfDay, format, startOfDay, min, max } from "date-fns";
+import { max, min } from "date-fns";
 import {
   IsOperating,
   MachineTaskStatus,
+  OperatorMachineSupplyRequestStatus,
   RoleUser,
   TypeMovimentPallet,
 } from "../generated/prisma/enums.js";
 import { AuthError, UserNotFoundError } from "../errors/domain-errors.js";
 import { prisma } from "../lib/prisma.js";
 import { userRepository } from "../repositories/user.repository.js";
+import { deliveryTaskListInclude } from "../repositories/delivery-task.repository.js";
+import { pickupTaskListInclude } from "../repositories/pickup-task.repository.js";
+import { operatorMachineSupplyRequestListInclude } from "../repositories/operator-machine-supply-request.repository.js";
+import {
+  endOfOperationalDay,
+  formatOperationalDateLabel,
+  operationalPeakSlotIndex,
+  parseOperationalIsoDate,
+  startOfOperationalDay,
+} from "../utils/operational-timezone.js";
 import { getOperatorMovimentPalletActiveFlow } from "./operator-moviment-pallet.service.js";
 import { buildMachineScopeFilter } from "./operational-dashboard-sector.js";
+import { operatorMovimentPalletWsConnectedUserIds } from "../ws/operator-moviment-pallet-ws.hub.js";
 import type { AppJwtPayload } from "../types/auth.types.js";
 
 export interface OperationalDashboardWaitMetrics {
@@ -33,6 +45,8 @@ export interface OperationalDashboardPeakSlot {
 export interface OperationalDashboardMachineRow {
   machine_id: string;
   machine_name: string;
+  machine_asset_number: string | null;
+  machine_pillar: string | null;
   pickups_total: number;
   deliveries_total: number;
   avg_pickup_wait_ms: number | null;
@@ -92,7 +106,7 @@ type PickupRow = TaskDurationRow & {
   machineId: string;
   assignedAt: Date | null;
   assignedOperatorId: string | null;
-  machine: { id: string; name: string };
+  machine: { id: string; name: string; assetNumber: string | null; pillar: string | null };
 };
 
 type DeliveryRow = TaskDurationRow & {
@@ -101,18 +115,8 @@ type DeliveryRow = TaskDurationRow & {
   assignedAt: Date | null;
   assignedOperatorId: string | null;
   preparedAt: Date | null;
-  machine: { id: string; name: string };
+  machine: { id: string; name: string; assetNumber: string | null; pillar: string | null };
 };
-
-function parseDashboardIsoDate(value?: string): Date | null {
-  if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const parsed = new Date(`${value}T12:00:00`);
-    if (!Number.isNaN(parsed.getTime())) {
-      return parsed;
-    }
-  }
-  return null;
-}
 
 function resolveDashboardRange(options?: {
   date?: string;
@@ -120,19 +124,19 @@ function resolveDashboardRange(options?: {
   endDate?: string;
 }): { rangeStart: Date; rangeEnd: Date; labelStart: string; labelEnd: string } {
   const parsedStart =
-    parseDashboardIsoDate(options?.startDate) ??
-    parseDashboardIsoDate(options?.date) ??
+    parseOperationalIsoDate(options?.startDate) ??
+    parseOperationalIsoDate(options?.date) ??
     new Date();
-  const parsedEnd = parseDashboardIsoDate(options?.endDate) ?? parsedStart;
+  const parsedEnd = parseOperationalIsoDate(options?.endDate) ?? parsedStart;
 
-  const startDay = startOfDay(min([parsedStart, parsedEnd]));
-  const endDay = endOfDay(max([parsedStart, parsedEnd]));
+  const rangeStartAnchor = min([parsedStart, parsedEnd]);
+  const rangeEndAnchor = max([parsedStart, parsedEnd]);
 
   return {
-    rangeStart: startDay,
-    rangeEnd: endDay,
-    labelStart: format(startDay, "yyyy-MM-dd"),
-    labelEnd: format(endOfDay(max([parsedStart, parsedEnd])), "yyyy-MM-dd"),
+    rangeStart: startOfOperationalDay(rangeStartAnchor),
+    rangeEnd: endOfOperationalDay(rangeEndAnchor),
+    labelStart: formatOperationalDateLabel(rangeStartAnchor),
+    labelEnd: formatOperationalDateLabel(rangeEndAnchor),
   };
 }
 
@@ -186,14 +190,6 @@ function operatorTaskDurationMs(
 const PEAK_SLOT_MINUTES = 30;
 const PEAK_SLOTS_PER_DAY = (24 * 60) / PEAK_SLOT_MINUTES;
 
-function peakSlotIndex(date: Date): number {
-  const minutes = date.getHours() * 60 + date.getMinutes();
-  return Math.min(
-    PEAK_SLOTS_PER_DAY - 1,
-    Math.floor(minutes / PEAK_SLOT_MINUTES),
-  );
-}
-
 function buildPeakSlots(
   pickups: PickupRow[],
   deliveries: DeliveryRow[],
@@ -208,13 +204,13 @@ function buildPeakSlots(
   }
 
   for (const task of pickups) {
-    const slot = slots[peakSlotIndex(task.createdAt)];
+    const slot = slots[operationalPeakSlotIndex(task.createdAt)];
     if (slot) slot.pickups += 1;
   }
 
   for (const task of deliveries) {
     const at = task.preparedAt ?? task.createdAt;
-    const slot = slots[peakSlotIndex(at)];
+    const slot = slots[operationalPeakSlotIndex(at)];
     if (slot) slot.deliveries += 1;
   }
 
@@ -239,6 +235,8 @@ function buildMachineRows(
     string,
     {
       machine_name: string;
+      machine_asset_number: string | null;
+      machine_pillar: string | null;
       pickupWaits: number[];
       deliveryWaits: number[];
       pickups_total: number;
@@ -246,11 +244,16 @@ function buildMachineRows(
     }
   >();
 
-  const ensureMachine = (machineId: string, machineName: string) => {
+  const ensureMachine = (
+    machineId: string,
+    machine: PickupRow['machine'],
+  ) => {
     const existing = byMachine.get(machineId);
     if (existing) return existing;
     const created = {
-      machine_name: machineName,
+      machine_name: machine.name,
+      machine_asset_number: machine.assetNumber,
+      machine_pillar: machine.pillar,
       pickupWaits: [] as number[],
       deliveryWaits: [] as number[],
       pickups_total: 0,
@@ -261,13 +264,13 @@ function buildMachineRows(
   };
 
   for (const task of pickups) {
-    const bucket = ensureMachine(task.machineId, task.machine.name);
+    const bucket = ensureMachine(task.machineId, task.machine);
     bucket.pickups_total += 1;
     bucket.pickupWaits.push(taskCycleDurationMs(task, referenceNow));
   }
 
   for (const task of deliveries) {
-    const bucket = ensureMachine(task.machineId, task.machine.name);
+    const bucket = ensureMachine(task.machineId, task.machine);
     bucket.deliveries_total += 1;
     bucket.deliveryWaits.push(taskCycleDurationMs(task, referenceNow));
   }
@@ -276,6 +279,8 @@ function buildMachineRows(
     .map(([machine_id, row]) => ({
       machine_id,
       machine_name: row.machine_name,
+      machine_asset_number: row.machine_asset_number,
+      machine_pillar: row.machine_pillar,
       pickups_total: row.pickups_total,
       deliveries_total: row.deliveries_total,
       avg_pickup_wait_ms: average(row.pickupWaits),
@@ -362,7 +367,7 @@ export async function getOperationalDashboardSnapshot(options?: {
         assignedAt: true,
         assignedOperatorId: true,
         completedAt: true,
-        machine: { select: { id: true, name: true } },
+        machine: { select: { id: true, name: true, assetNumber: true, pillar: true } },
       },
     }),
     prisma.deliveryTask.findMany({
@@ -383,7 +388,7 @@ export async function getOperationalDashboardSnapshot(options?: {
         assignedOperatorId: true,
         completedAt: true,
         preparedAt: true,
-        machine: { select: { id: true, name: true } },
+        machine: { select: { id: true, name: true, assetNumber: true, pillar: true } },
       },
     }),
   ]);
@@ -635,15 +640,307 @@ export async function getOperatorCurrentTrajectoryForDashboard(
     throw new UserNotFoundError("Operador nao encontrado.");
   }
 
-  if (actor.role === RoleUser.LEADER) {
+  if (actor.role === RoleUser.LEADER || actor.role === RoleUser.SUPPLY_OPERATOR) {
     const leader = await userRepository.findUniqueByIdWithSector(actor.sub);
     if (!leader?.sectorId) {
-      throw new AuthError("Lider sem setor vinculado.");
+      throw new AuthError("Usuario sem setor vinculado.");
     }
     if (operator.sectorId !== leader.sectorId) {
-      throw new AuthError("Operador fora do setor do lider.");
+      throw new AuthError("Operador fora do setor do usuario.");
     }
   }
 
   return getOperatorMovimentPalletActiveFlow(trimmedOperatorId, actor.role);
+}
+
+export interface OperationalTvMonitorKpis {
+  deliveries_open: number;
+  pickups_open: number;
+  deliveries_completed: number;
+  pickups_completed: number;
+  forklifts_operating: number;
+  pallet_trucks_operating: number;
+  avg_supply_ms: number | null;
+  avg_pickup_ms: number | null;
+  critical_open: number;
+  pallets_at_receiving: number;
+  machines_total: number;
+}
+
+export interface OperationalTvMonitorSnapshot {
+  now: string;
+  date: string;
+  sector_id: string | null;
+  kpis: OperationalTvMonitorKpis;
+  peak_slots: OperationalDashboardPeakSlot[];
+  /** Mesmos payloads da operação na dobra — linha do tempo idêntica. */
+  delivery_tasks: unknown[];
+  pickup_tasks: unknown[];
+  supply_requests: unknown[];
+}
+
+export async function getOperationalTvMonitorSnapshot(options?: {
+  sectorId?: string | null;
+}): Promise<OperationalTvMonitorSnapshot> {
+  const referenceNow = new Date();
+  const { rangeStart, rangeEnd, labelStart } = resolveDashboardRange({
+    startDate: formatOperationalDateLabel(referenceNow),
+    endDate: formatOperationalDateLabel(referenceNow),
+  });
+  const sectorId =
+    typeof options?.sectorId === "string" && options.sectorId.trim() !== ""
+      ? options.sectorId.trim()
+      : null;
+  const machineFilter = buildMachineScopeFilter({ sectorId });
+  const sectorUserFilter = sectorId ? { sectorId } : {};
+  const connectedUserIds = operatorMovimentPalletWsConnectedUserIds();
+
+  const [
+    deliveryTasks,
+    pickupTasks,
+    supplyRequests,
+    deliveriesOpenCount,
+    pickupsOpenCount,
+    criticalDeliveriesOpen,
+    criticalPickupsOpen,
+    palletsAtReceiving,
+    periodPickups,
+    periodDeliveries,
+    completedDeliveriesToday,
+    completedPickupsToday,
+    forkliftsOperating,
+    palletTrucksOperating,
+    machinesTotal,
+  ] = await Promise.all([
+    prisma.deliveryTask.findMany({
+      where: {
+        AND: [
+          machineFilter,
+          {
+            OR: [
+              { status: { in: openTaskStatuses } },
+              /**
+               * Mantém entregas já concluídas no continuum entrega+retirada /
+               * sugestão combinada enquanto a retirada da máquina ainda está aberta.
+               */
+              {
+                status: MachineTaskStatus.COMPLETED,
+                OR: [
+                  {
+                    operatorSupplyRequest: {
+                      is: {
+                        linkedPickupTask: {
+                          status: { in: openTaskStatuses },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    tripSuggestionAsDeliver: {
+                      is: {
+                        pickupTask: {
+                          status: { in: openTaskStatuses },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      include: deliveryTaskListInclude,
+      orderBy: [{ isCritical: "desc" }, { createdAt: "asc" }],
+      take: 80,
+    }),
+    prisma.pickupTask.findMany({
+      where: {
+        status: { in: openTaskStatuses },
+        ...machineFilter,
+      },
+      include: pickupTaskListInclude,
+      orderBy: [{ isCritical: "desc" }, { createdAt: "asc" }],
+      take: 60,
+    }),
+    prisma.operatorMachineSupplyRequest.findMany({
+      where: {
+        AND: [
+          sectorId ? { machine: { sectorId } } : {},
+          {
+            OR: [
+              { status: OperatorMachineSupplyRequestStatus.OPEN },
+              {
+                status: OperatorMachineSupplyRequestStatus.FULFILLED,
+                deliveryTaskId: { not: null },
+                OR: [
+                  {
+                    deliveryTask: {
+                      status: { in: openTaskStatuses },
+                    },
+                  },
+                  {
+                    deliveryTask: {
+                      status: MachineTaskStatus.COMPLETED,
+                    },
+                    linkedPickupTask: {
+                      status: { in: openTaskStatuses },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      include: operatorMachineSupplyRequestListInclude,
+      orderBy: [{ createdAt: "desc" }],
+      take: 80,
+    }),
+    prisma.deliveryTask.count({
+      where: {
+        status: { in: openTaskStatuses },
+        acceptedBySupply: true,
+        ...machineFilter,
+      },
+    }),
+    prisma.pickupTask.count({
+      where: {
+        status: { in: openTaskStatuses },
+        ...machineFilter,
+      },
+    }),
+    prisma.deliveryTask.count({
+      where: {
+        status: { in: openTaskStatuses },
+        acceptedBySupply: true,
+        isCritical: true,
+        ...machineFilter,
+      },
+    }),
+    prisma.pickupTask.count({
+      where: {
+        status: { in: openTaskStatuses },
+        isCritical: true,
+        ...machineFilter,
+      },
+    }),
+    prisma.deliveryTask.count({
+      where: {
+        status: {
+          in: [MachineTaskStatus.CREATED, MachineTaskStatus.ASSIGNED],
+        },
+        acceptedBySupply: true,
+        preparedAt: { not: null },
+        ...machineFilter,
+      },
+    }),
+    prisma.pickupTask.findMany({
+      where: {
+        createdAt: { gte: rangeStart, lte: rangeEnd },
+        status: { not: MachineTaskStatus.CANCELED },
+        ...machineFilter,
+      },
+      select: {
+        id: true,
+        machineId: true,
+        status: true,
+        createdAt: true,
+        assignedAt: true,
+        assignedOperatorId: true,
+        completedAt: true,
+        machine: {
+          select: { id: true, name: true, assetNumber: true, pillar: true },
+        },
+      },
+    }),
+    prisma.deliveryTask.findMany({
+      where: {
+        OR: [
+          { createdAt: { gte: rangeStart, lte: rangeEnd } },
+          { preparedAt: { gte: rangeStart, lte: rangeEnd } },
+        ],
+        status: { not: MachineTaskStatus.CANCELED },
+        ...machineFilter,
+      },
+      select: {
+        id: true,
+        machineId: true,
+        status: true,
+        createdAt: true,
+        assignedAt: true,
+        assignedOperatorId: true,
+        completedAt: true,
+        preparedAt: true,
+        machine: {
+          select: { id: true, name: true, assetNumber: true, pillar: true },
+        },
+      },
+    }),
+    prisma.deliveryTask.count({
+      where: {
+        status: MachineTaskStatus.COMPLETED,
+        completedAt: { gte: rangeStart, lte: rangeEnd },
+        ...machineFilter,
+      },
+    }),
+    prisma.pickupTask.count({
+      where: {
+        status: MachineTaskStatus.COMPLETED,
+        completedAt: { gte: rangeStart, lte: rangeEnd },
+        ...machineFilter,
+      },
+    }),
+    // Frota: só `PALLET_TRANSPORTER` com modo ativo (ADMIN/LEADER não operam)
+    // e com WebSocket conectado agora (isOperating sozinho fica "preso" no banco).
+    prisma.user.count({
+      where: {
+        isOperating: IsOperating.FORKLIFT,
+        role: RoleUser.PALLET_TRANSPORTER,
+        id: { in: connectedUserIds },
+        ...sectorUserFilter,
+      },
+    }),
+    prisma.user.count({
+      where: {
+        isOperating: IsOperating.PALLET_TRUCK,
+        role: RoleUser.PALLET_TRANSPORTER,
+        id: { in: connectedUserIds },
+        ...sectorUserFilter,
+      },
+    }),
+    prisma.machine.count({
+      where: sectorId ? { sectorId } : {},
+    }),
+  ]);
+
+  const deliveryWaits = periodDeliveries.map((task) =>
+    taskCycleDurationMs(task, referenceNow),
+  );
+  const pickupWaits = periodPickups.map((task) =>
+    taskCycleDurationMs(task, referenceNow),
+  );
+
+  return {
+    now: referenceNow.toISOString(),
+    date: labelStart,
+    sector_id: sectorId,
+    kpis: {
+      deliveries_open: deliveriesOpenCount,
+      pickups_open: pickupsOpenCount,
+      deliveries_completed: completedDeliveriesToday,
+      pickups_completed: completedPickupsToday,
+      forklifts_operating: forkliftsOperating,
+      pallet_trucks_operating: palletTrucksOperating,
+      avg_supply_ms: average(deliveryWaits),
+      avg_pickup_ms: average(pickupWaits),
+      critical_open: criticalDeliveriesOpen + criticalPickupsOpen,
+      pallets_at_receiving: palletsAtReceiving,
+      machines_total: machinesTotal,
+    },
+    peak_slots: buildPeakSlots(periodPickups, periodDeliveries),
+    delivery_tasks: deliveryTasks,
+    pickup_tasks: pickupTasks,
+    supply_requests: supplyRequests,
+  };
 }

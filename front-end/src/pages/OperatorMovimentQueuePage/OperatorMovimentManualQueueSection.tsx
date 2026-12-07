@@ -3,17 +3,19 @@ import {
   DeliverFlowActionFooter,
   DeliverFlowActivitySubtitle,
   DeliverFlowCard,
-  DeliverFlowMachineCubeHighlight,
   DeliverThreeStepFlow,
   type DeliverFlowStepConfig,
 } from '@/components/operator-moviment/deliver-three-step-flow';
 import {
   expeditionAreaDetail,
   goToReceivingDetail,
-  machineLocationDetail,
   prismaDetail,
   receivingAreaDetail,
 } from '@/components/operator-moviment/route-flow-step-details';
+import {
+  machineLocationDetailItems,
+  toMachineDisplayInfo,
+} from '@/utils/machine-display';
 import AccordionLoader from '@/components/accordionLoader/accordion-loader';
 import { formatReplenishmentMovementCubeDisplay } from '@/constants/operator-machine-replenishment';
 import type {
@@ -53,12 +55,21 @@ function SuggestionFlowCardBody({
   activityLabel,
   steps,
   machineName,
+  assetNumber,
+  pillar,
+  machineStreet,
   cube,
   requestedAt,
 }: {
   activityLabel: 'Entrega' | 'Retirada';
   steps: DeliverFlowStepConfig[];
   machineName?: string;
+  assetNumber?: string | null;
+  pillar?: string | null;
+  machineStreet?: {
+    name: string;
+    machineStreetColor: string;
+  } | null;
   cube?: string;
   requestedAt?: string;
 }) {
@@ -70,12 +81,13 @@ function SuggestionFlowCardBody({
     <div className="min-w-0 px-3 py-3 md:px-8 md:py-4 phone-landscape:px-2 phone-landscape:py-1.5">
       <div className="phone-landscape:mb-1 phone-landscape:shrink-0">
         <DeliverFlowActivitySubtitle
-          start={
-            <DeliverFlowMachineCubeHighlight
-              machineName={machineName}
-              cube={cube}
-            />
-          }
+          cube={cube}
+          machine={{
+            machineName,
+            assetNumber,
+            pillar,
+            machineStreet,
+          }}
           end={
             requestedAtLabel ? (
               <time
@@ -117,7 +129,7 @@ function SuggestionFlowCardBody({
 function buildManualDeliverSteps(
   row: OperatorReplenishmentRequestItem,
 ): DeliverFlowStepConfig[] {
-  const machine = row.destination?.name ?? '—';
+  const machine = toMachineDisplayInfo(row.destination);
 
   return [
     {
@@ -140,7 +152,7 @@ function buildManualDeliverSteps(
       stepId: 'machine',
       label: 'Entregue o pallet na máquina',
       details: [
-        machineLocationDetail(machine),
+        ...machineLocationDetailItems(machine),
         prismaDetail(row.movementCube, 'deliver-to-machine'),
       ],
     },
@@ -150,14 +162,14 @@ function buildManualDeliverSteps(
 function buildManualPickupSteps(
   task: OperatorPickupTaskQueueItem,
 ): DeliverFlowStepConfig[] {
-  const machine = task.request.destination?.name ?? '—';
+  const machine = toMachineDisplayInfo(task.request.destination);
 
   return [
     {
       stepNumber: 1,
       stepId: 'machine',
       label: 'Retire na máquina',
-      details: [machineLocationDetail(machine)],
+      details: machineLocationDetailItems(machine),
     },
     {
       stepNumber: 2,
@@ -188,6 +200,9 @@ function ManualDeliverCard({
         activityLabel="Entrega"
         steps={buildManualDeliverSteps(row)}
         machineName={row.destination?.name}
+        assetNumber={row.destination?.assetNumber}
+        pillar={row.destination?.pillar}
+        machineStreet={row.destination?.machineStreet}
         cube={cube}
         requestedAt={row.createdAt}
       />
@@ -224,6 +239,9 @@ function ManualPickupCard({
         activityLabel="Retirada"
         steps={buildManualPickupSteps(task)}
         machineName={req.destination?.name}
+        assetNumber={req.destination?.assetNumber}
+        pillar={req.destination?.pillar}
+        machineStreet={req.destination?.machineStreet}
         requestedAt={task.createdAt}
       />
       <DeliverFlowActionFooter isCritical={isCritical}>

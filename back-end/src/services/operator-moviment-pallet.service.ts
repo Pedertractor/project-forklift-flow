@@ -1,10 +1,12 @@
 import {
   IsOperating,
+  MachineProductionStatus,
   MachineTaskStatus,
   MovimentPalletTripSuggestionStatus,
   RoleUser,
   TypeMovimentPallet,
 } from "../generated/prisma/enums.js";
+import { syncDeliveryTransportReadyForMachine } from "../utils/delivery-transport-ready.js";
 import {
   DeliveryTaskNotFoundError,
   MovimentPalletDeliverTaskAcceptError,
@@ -24,6 +26,7 @@ import {
 } from "../errors/domain-errors.js";
 import { prisma } from "../lib/prisma.js";
 import {
+  operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated,
   operatorMovimentPalletWsBroadcastQueueUpdated,
   operatorMovimentPalletWsBroadcastTripSuggestionsUpdated,
   operatorMovimentPalletWsNotifyDeliveryTaskChange,
@@ -34,6 +37,7 @@ import {
   incompleteAssignedMachineTaskStatuses,
 } from "../constants/machine-task-status.js";
 import { deliveryTaskRepository } from "../repositories/delivery-task.repository.js";
+import { machineRepository } from "../repositories/machine.repository.js";
 import { pickupTaskRepository } from "../repositories/pickup-task.repository.js";
 import {
   isOpenTripTaskPairValid,
@@ -41,6 +45,7 @@ import {
   type MovimentPalletTripSuggestionWithTasks,
 } from "../repositories/moviment-pallet-trip-suggestion.repository.js";
 import { syncOpenTripSuggestionsForSector } from "./trip-suggestion-sync.service.js";
+import { listPreferredMachineIdsForOperator } from "./moviment-operator-machine-link.service.js";
 import type { DeliveryTaskListRow } from "../repositories/delivery-task.repository.js";
 import type { PickupTaskListRow } from "../repositories/pickup-task.repository.js";
 import { userRepository } from "../repositories/user.repository.js";
@@ -50,12 +55,19 @@ import {
   requestTypeMatchesOperatingMode,
 } from "../utils/replenishment-moviment-type.js";
 import { isAdminOrSuperAdmin } from "../utils/role-user.js";
+import {
+  findBlockedMachineIdsForTransportInSector,
+  isMachineDeliveryBlockedFromTransportQueue,
+} from "../utils/machine-transport-queue-block.js";
+import {
+  compareTripQueuePriority,
+  resolveLastCompletedTripTaskKind,
+  tripQueueKindAffinityRank,
+  type LastCompletedTripTaskKind,
+} from "../utils/trip-queue-priority.js";
 
 function assertPalletTransporterRole(role: RoleUser) {
-  if (
-    role !== RoleUser.PALLET_TRANSPORTER &&
-    !isAdminOrSuperAdmin(role)
-  ) {
+  if (role !== RoleUser.PALLET_TRANSPORTER) {
     throw new InvalidOperatingModeError(
       "Sem permissao para operar movimentacao de pallets.",
     );
@@ -71,7 +83,10 @@ function parseOperatingMode(value: unknown): IsOperating {
 
 async function requireOperatorWithOperatingMode(operatorUserId: string) {
   const user = await userRepository.findUniqueByIdWithSector(operatorUserId);
-  if (!user?.sectorId) throw new OperatorWithoutSectorError();
+  if (!user) throw new OperatorWithoutSectorError();
+  if (!isAdminOrSuperAdmin(user.role) && !user.sectorId) {
+    throw new OperatorWithoutSectorError();
+  }
   if (!user.isOperating) throw new OperatorWithoutBoundMovimentPalletError();
   return {
     user,
@@ -92,6 +107,19 @@ function sortByCritical<T extends { isCritical: boolean; createdAt: Date }>(
     }
     return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
   });
+}
+
+async function findLastCompletedTripTaskKindForOperator(
+  operatorUserId: string,
+): Promise<LastCompletedTripTaskKind | null> {
+  const [latestDeliver, latestPickup] = await Promise.all([
+    deliveryTaskRepository.findLatestCompletedByOperator(operatorUserId),
+    pickupTaskRepository.findLatestCompletedByOperator(operatorUserId),
+  ]);
+  return resolveLastCompletedTripTaskKind(
+    latestDeliver?.completedAt,
+    latestPickup?.completedAt,
+  );
 }
 
 type LinkedOpenTripTaskIds = {
@@ -125,7 +153,7 @@ function linkedOpenTripTaskIdsFromRows(
 }
 
 async function linkedOpenTripTaskIdsForSector(
-  sectorId: string,
+  sectorId: string | null | undefined,
   types: TypeMovimentPallet[],
 ): Promise<LinkedOpenTripTaskIds> {
   const rows =
@@ -136,12 +164,43 @@ async function linkedOpenTripTaskIdsForSector(
   return linkedOpenTripTaskIdsFromRows(rows);
 }
 
+type TripSuggestionMachineBrief = {
+  id: string;
+  name: string;
+  assetNumber: string | null;
+  pillar: string | null;
+  machineStreet: {
+    id: string;
+    name: string;
+    machineStreetColor: string;
+  } | null;
+};
+
+function mapMachineForTripSuggestion(
+  machine: PickupTaskListRow["machine"] | DeliveryTaskListRow["machine"],
+): TripSuggestionMachineBrief {
+  return {
+    id: machine.id,
+    name: machine.name,
+    assetNumber: machine.assetNumber ?? null,
+    pillar: machine.pillar ?? null,
+    machineStreet: machine.machineStreet
+      ? {
+          id: machine.machineStreet.id,
+          name: machine.machineStreet.name,
+          machineStreetColor: machine.machineStreet.machineStreetColor,
+        }
+      : null,
+  };
+}
+
 type StandalonePickupSuggestionRow = {
   kind: "PICKUP_ONLY_AT_MACHINE";
   typeMovimentPallet: TypeMovimentPallet;
   effectiveCritical: boolean;
+  preferredMachine: boolean;
   deferRecommended: boolean;
-  machine: { id: string; name: string };
+  machine: TripSuggestionMachineBrief;
   message: string;
   suggestedOrder: [];
   pickupTask: PickupTaskListRow;
@@ -151,8 +210,9 @@ type StandaloneDeliverSuggestionRow = {
   kind: "DELIVER_ONLY_TO_MACHINE";
   typeMovimentPallet: TypeMovimentPallet;
   effectiveCritical: boolean;
+  preferredMachine: boolean;
   deferRecommended: boolean;
-  machine: { id: string; name: string };
+  machine: TripSuggestionMachineBrief;
   message: string;
   suggestedOrder: [];
   requestId: string;
@@ -161,18 +221,19 @@ type StandaloneDeliverSuggestionRow = {
 
 function mapStandalonePickupRow(
   task: PickupTaskListRow,
+  preferredMachine = false,
 ): StandalonePickupSuggestionRow {
   const machine = task.machine!;
   return {
     kind: "PICKUP_ONLY_AT_MACHINE",
     typeMovimentPallet: task.typeMovimentPallet,
     effectiveCritical: task.isCritical,
+    preferredMachine,
     deferRecommended: false,
-    machine: {
-      id: machine.id,
-      name: machine.name,
-    },
-    message: `Na maquina ${machine.name}: retirada solicitada — aceite para levar o pallet a expedicao.`,
+    machine: mapMachineForTripSuggestion(machine),
+    message: preferredMachine
+      ? `Prioridade vinculada — maquina ${machine.name}: retirada solicitada.`
+      : `Na maquina ${machine.name}: retirada solicitada — aceite para levar o pallet a expedicao.`,
     suggestedOrder: [],
     pickupTask: task,
   };
@@ -180,35 +241,43 @@ function mapStandalonePickupRow(
 
 function mapStandaloneDeliverRow(
   task: DeliveryTaskListRow,
+  preferredMachine = false,
 ): StandaloneDeliverSuggestionRow {
   const machine = task.machine!;
   return {
     kind: "DELIVER_ONLY_TO_MACHINE",
     typeMovimentPallet: task.typeMovimentPallet,
     effectiveCritical: task.isCritical,
+    preferredMachine,
     deferRecommended: false,
-    machine: {
-      id: machine.id,
-      name: machine.name,
-    },
+    machine: mapMachineForTripSuggestion(machine),
     suggestedOrder: [],
-    message: `Na maquina ${machine.name}: entrega preparada no recebimento — aceite para levar o pallet.`,
+    message: preferredMachine
+      ? `Prioridade vinculada — maquina ${machine.name}: entrega preparada no recebimento.`
+      : `Na maquina ${machine.name}: entrega preparada no recebimento — aceite para levar o pallet.`,
     requestId: task.id,
     deliverTask: task,
   };
 }
 
-/** Retirada + abastecimento so entra na fila do empilhadeirista via par combinado (entrega preparada). */
-function isPickupEligibleForStandaloneQueue(pickup: {
-  triggersReplenishment: boolean;
-}): boolean {
-  return !pickup.triggersReplenishment;
+/**
+ * Retirada explicitamente vinculada a um aviso de abastecimento
+ * (`linkedSupplyRequestId`) so entra na fila do empilhadeirista via par
+ * combinado — nunca avulsa, mesmo que o par ainda não tenha sido formado.
+ */
+function isPickupEligibleForStandaloneQueue(
+  pickup: PickupTaskListRow,
+): boolean {
+  return pickup.linkedSupplyRequestId === null;
 }
 
 async function listStandaloneTripTasksForSector(
-  sectorId: string,
+  sectorId: string | null | undefined,
   operatingMode: IsOperating,
   linked: LinkedOpenTripTaskIds,
+  blockedMachineIds: Set<string>,
+  preferredMachineIds: Set<string> = new Set(),
+  lastCompleted: LastCompletedTripTaskKind | null = null,
 ): Promise<{
   standalonePickupTasks: StandalonePickupSuggestionRow[];
   standaloneDeliverTasks: StandaloneDeliverSuggestionRow[];
@@ -228,53 +297,55 @@ async function listStandaloneTripTasksForSector(
   ]);
 
   for (const pickup of pickups) {
-      if (pickup.status !== MachineTaskStatus.CREATED) continue;
-      if (pickup.assignedOperatorId) continue;
-      if (linked.pickupIds.has(pickup.id)) continue;
-      if (!isPickupEligibleForStandaloneQueue(pickup)) continue;
-      if (!pickup.isCritical) continue;
-      if (!pickup.machine) continue;
-      standalonePickupTasks.push(mapStandalonePickupRow(pickup));
-    }
+    if (pickup.status !== MachineTaskStatus.CREATED) continue;
+    if (pickup.assignedOperatorId) continue;
+    if (linked.pickupIds.has(pickup.id)) continue;
+    if (!isPickupEligibleForStandaloneQueue(pickup)) continue;
+    if (!pickup.machine) continue;
+    const preferred = preferredMachineIds.has(pickup.machineId);
+    // Criticas ou maquinas priorizadas do operador entram na sugestao principal.
+    if (!pickup.isCritical && !preferred) continue;
+    standalonePickupTasks.push(mapStandalonePickupRow(pickup, preferred));
+  }
 
-    for (const deliver of deliveries) {
-      if (linked.deliverIds.has(deliver.id)) continue;
-      if (!deliver.isCritical) continue;
-      if (!deliver.machine) continue;
-      standaloneDeliverTasks.push(mapStandaloneDeliverRow(deliver));
-    }
-
-  const byTaskUrgency = (
-    a: { effectiveCritical: boolean; createdAt: Date },
-    b: { effectiveCritical: boolean; createdAt: Date },
-  ) => {
-    if (a.effectiveCritical !== b.effectiveCritical) {
-      return a.effectiveCritical ? -1 : 1;
-    }
-    return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-  };
+  for (const deliver of deliveries) {
+    if (linked.deliverIds.has(deliver.id)) continue;
+    if (!deliver.machine) continue;
+    if (blockedMachineIds.has(deliver.machineId)) continue;
+    const preferred = preferredMachineIds.has(deliver.machineId);
+    if (!deliver.isCritical && !preferred) continue;
+    standaloneDeliverTasks.push(mapStandaloneDeliverRow(deliver, preferred));
+  }
 
   standalonePickupTasks.sort((a, b) =>
-    byTaskUrgency(
+    compareTripQueuePriority(
       {
+        preferredMachine: a.preferredMachine,
         effectiveCritical: a.effectiveCritical,
-        createdAt: a.pickupTask.createdAt,
+        kindRank: tripQueueKindAffinityRank("pickup", lastCompleted),
+        sortAt: new Date(a.pickupTask.createdAt).getTime(),
       },
       {
+        preferredMachine: b.preferredMachine,
         effectiveCritical: b.effectiveCritical,
-        createdAt: b.pickupTask.createdAt,
+        kindRank: tripQueueKindAffinityRank("pickup", lastCompleted),
+        sortAt: new Date(b.pickupTask.createdAt).getTime(),
       },
     ),
   );
   standaloneDeliverTasks.sort((a, b) =>
-    byTaskUrgency(
+    compareTripQueuePriority(
       {
+        preferredMachine: a.preferredMachine,
         effectiveCritical: a.effectiveCritical,
-        createdAt: a.deliverTask.createdAt,
+        kindRank: tripQueueKindAffinityRank("deliver", lastCompleted),
+        sortAt: new Date(a.deliverTask.createdAt).getTime(),
       },
       {
+        preferredMachine: b.preferredMachine,
         effectiveCritical: b.effectiveCritical,
-        createdAt: b.deliverTask.createdAt,
+        kindRank: tripQueueKindAffinityRank("deliver", lastCompleted),
+        sortAt: new Date(b.deliverTask.createdAt).getTime(),
       },
     ),
   );
@@ -284,9 +355,11 @@ async function listStandaloneTripTasksForSector(
 
 /** Quando a tela principal estaria vazia, promove uma avulsa nao critica (fila manual). */
 async function listOneNonCriticalStandaloneFallback(
-  sectorId: string,
+  sectorId: string | null | undefined,
   operatingMode: IsOperating,
   linked: LinkedOpenTripTaskIds,
+  blockedMachineIds: Set<string>,
+  lastCompleted: LastCompletedTripTaskKind | null = null,
 ): Promise<{
   standalonePickupTasks: StandalonePickupSuggestionRow[];
   standaloneDeliverTasks: StandaloneDeliverSuggestionRow[];
@@ -299,11 +372,13 @@ async function listOneNonCriticalStandaloneFallback(
     | {
         kind: "pickup";
         createdAt: Date;
+        kindRank: number;
         row: StandalonePickupSuggestionRow;
       }
     | {
         kind: "deliver";
         createdAt: Date;
+        kindRank: number;
         row: StandaloneDeliverSuggestionRow;
       }
   > = [];
@@ -320,42 +395,49 @@ async function listOneNonCriticalStandaloneFallback(
   ]);
 
   for (const pickup of pickups) {
-      if (pickup.status !== MachineTaskStatus.CREATED) continue;
-      if (pickup.assignedOperatorId) continue;
-      if (linked.pickupIds.has(pickup.id)) continue;
-      if (!isPickupEligibleForStandaloneQueue(pickup)) continue;
-      if (pickup.isCritical) continue;
-      if (!pickup.machine) continue;
-      candidates.push({
-        kind: "pickup",
-        createdAt: pickup.createdAt,
-        row: mapStandalonePickupRow(pickup),
-      });
-    }
+    if (pickup.status !== MachineTaskStatus.CREATED) continue;
+    if (pickup.assignedOperatorId) continue;
+    if (linked.pickupIds.has(pickup.id)) continue;
+    if (!isPickupEligibleForStandaloneQueue(pickup)) continue;
+    if (pickup.isCritical) continue;
+    if (!pickup.machine) continue;
+    candidates.push({
+      kind: "pickup",
+      createdAt: pickup.createdAt,
+      kindRank: tripQueueKindAffinityRank("pickup", lastCompleted),
+      row: mapStandalonePickupRow(pickup),
+    });
+  }
 
-    for (const deliver of deliveries) {
-      if (linked.deliverIds.has(deliver.id)) continue;
-      if (deliver.isCritical) continue;
-      if (!deliver.machine) continue;
-      candidates.push({
-        kind: "deliver",
-        createdAt: deliver.createdAt,
-        row: mapStandaloneDeliverRow(deliver),
-      });
-    }
+  for (const deliver of deliveries) {
+    if (linked.deliverIds.has(deliver.id)) continue;
+    if (deliver.isCritical) continue;
+    if (!deliver.machine) continue;
+    if (blockedMachineIds.has(deliver.machineId)) continue;
+    candidates.push({
+      kind: "deliver",
+      createdAt: deliver.createdAt,
+      kindRank: tripQueueKindAffinityRank("deliver", lastCompleted),
+      row: mapStandaloneDeliverRow(deliver),
+    });
+  }
 
   if (candidates.length === 0) return empty;
 
-  const oldest = candidates.reduce((best, cur) =>
-    new Date(cur.createdAt).getTime() < new Date(best.createdAt).getTime()
+  const best = candidates.reduce((current, cur) => {
+    if (cur.kindRank !== current.kindRank) {
+      return cur.kindRank < current.kindRank ? cur : current;
+    }
+    return new Date(cur.createdAt).getTime() <
+      new Date(current.createdAt).getTime()
       ? cur
-      : best,
-  );
+      : current;
+  });
 
-  if (oldest.kind === "pickup") {
-    return { standalonePickupTasks: [oldest.row], standaloneDeliverTasks: [] };
+  if (best.kind === "pickup") {
+    return { standalonePickupTasks: [best.row], standaloneDeliverTasks: [] };
   }
-  return { standalonePickupTasks: [], standaloneDeliverTasks: [oldest.row] };
+  return { standalonePickupTasks: [], standaloneDeliverTasks: [best.row] };
 }
 
 async function assertNoIncompleteTasks(
@@ -392,7 +474,10 @@ export async function setOperatorOperatingMode(
   assertPalletTransporterRole(role);
   const isOperating = parseOperatingMode(isOperatingRaw);
   const user = await userRepository.findUniqueByIdWithSector(operatorUserId);
-  if (!user?.sectorId) throw new OperatorWithoutSectorError();
+  if (!user) throw new OperatorWithoutSectorError();
+  if (!isAdminOrSuperAdmin(role) && !user.sectorId) {
+    throw new OperatorWithoutSectorError();
+  }
   await userRepository.updateOperatingMode(operatorUserId, isOperating);
   return getOperatorCurrentMovimentPallet(operatorUserId);
 }
@@ -408,7 +493,8 @@ export async function getOperatorCurrentMovimentPallet(operatorUserId: string) {
   if (!isOperating) return null;
   return {
     id: operatorUserId,
-    code: isOperating === IsOperating.FORKLIFT ? 'EMPILHADEIRA' : 'TRANSPALETEIRA',
+    code:
+      isOperating === IsOperating.FORKLIFT ? "EMPILHADEIRA" : "TRANSPALETEIRA",
     type: isOperating,
     operatorId: operatorUserId,
     sectorId: null,
@@ -426,7 +512,9 @@ export async function bindOperatorToMovimentPallet(
   return setOperatorOperatingMode(operatorUserId, role, isOperatingRaw);
 }
 
-export async function unbindOperatorFromMovimentPallets(operatorUserId: string) {
+export async function unbindOperatorFromMovimentPallets(
+  operatorUserId: string,
+) {
   return clearOperatorOperatingMode(operatorUserId);
 }
 
@@ -434,37 +522,55 @@ export async function listOpenReplenishmentRequestsForMyMovimentType(
   operatorUserId: string,
 ) {
   const user = await userRepository.findUniqueByIdWithSector(operatorUserId);
-  if (!user?.sectorId || !user.isOperating) {
+  if (!user?.isOperating) {
+    return { deliveryTasks: [], pickupTasks: [] };
+  }
+  const crossSector = isAdminOrSuperAdmin(user.role);
+  if (!crossSector && !user.sectorId) {
     return { deliveryTasks: [], pickupTasks: [] };
   }
 
+  const sectorScope = crossSector ? (user.sectorId ?? null) : user.sectorId!;
   const operatingMode = assertOperatingMode(user.isOperating);
   const poolTypes = poolTypesForOperatingMode(operatingMode);
-  await syncTripSuggestions(user.sectorId, poolTypes);
-  const linked = await linkedOpenTripTaskIdsForSector(user.sectorId, poolTypes);
+  if (sectorScope) {
+    await syncTripSuggestions(sectorScope, poolTypes);
+  }
+  const linked = await linkedOpenTripTaskIdsForSector(sectorScope, poolTypes);
+  const blockedMachineIds =
+    await findBlockedMachineIdsForTransportInSector(sectorScope);
+  const preferredMachineIds = new Set(
+    await listPreferredMachineIdsForOperator(operatorUserId),
+  );
 
   const [deliveryTasks, pickupTasks] = await Promise.all([
     deliveryTaskRepository.findManyOpenPoolForSectorAndOperatingMode(
-      user.sectorId,
+      sectorScope,
       operatingMode,
     ),
     pickupTaskRepository.findManyOpenPickupForSectorAndOperatingMode(
-      user.sectorId,
+      sectorScope,
       operatingMode,
     ),
   ]);
 
   const openDeliveryTasks = deliveryTasks.filter(
-    (t) => !linked.deliverIds.has(t.id) && !t.isCritical,
-  );
-  const openPickupTasks = pickupTasks.filter(
     (t) =>
-      t.status === MachineTaskStatus.CREATED &&
-      !t.assignedOperatorId &&
-      !linked.pickupIds.has(t.id) &&
+      !linked.deliverIds.has(t.id) &&
       !t.isCritical &&
-      isPickupEligibleForStandaloneQueue(t),
+      !preferredMachineIds.has(t.machineId) &&
+      !blockedMachineIds.has(t.machineId),
   );
+  const openPickupTasks: PickupTaskListRow[] = [];
+  for (const task of pickupTasks) {
+    if (task.status !== MachineTaskStatus.CREATED) continue;
+    if (task.assignedOperatorId) continue;
+    if (linked.pickupIds.has(task.id)) continue;
+    if (task.isCritical) continue;
+    if (preferredMachineIds.has(task.machineId)) continue;
+    if (!isPickupEligibleForStandaloneQueue(task)) continue;
+    openPickupTasks.push(task);
+  }
 
   return {
     deliveryTasks: sortByCritical(openDeliveryTasks),
@@ -559,44 +665,74 @@ export async function listTripRouteSuggestionsForOperator(
       suggestions: [],
       standalonePickupTasks: [],
       standaloneDeliverTasks: [],
-      priorityContext: { hasCritical: false },
+      priorityContext: {
+        hasCritical: false,
+        lastCompletedTaskKind: null,
+      },
     };
   }
-  const types = poolTypesForOperatingMode(assertOperatingMode(user.isOperating));
+  const types = poolTypesForOperatingMode(
+    assertOperatingMode(user.isOperating),
+  );
   if (types.length === 0) {
     return {
       suggestions: [],
       standalonePickupTasks: [],
       standaloneDeliverTasks: [],
-      priorityContext: { hasCritical: false },
+      priorityContext: {
+        hasCritical: false,
+        lastCompletedTaskKind: null,
+      },
     };
   }
 
-  if (!user.sectorId) {
+  if (!user.sectorId && !isAdminOrSuperAdmin(role)) {
     return {
       suggestions: [],
       standalonePickupTasks: [],
       standaloneDeliverTasks: [],
-      priorityContext: { hasCritical: false },
+      priorityContext: {
+        hasCritical: false,
+        lastCompletedTaskKind: null,
+      },
     };
   }
 
-  await syncTripSuggestions(user.sectorId, types);
-  await movimentPalletTripSuggestionRepository.reconcileCompletedAcceptedInSector(
-    user.sectorId,
-    types,
-  );
+  const sectorScope = isAdminOrSuperAdmin(role)
+    ? (user.sectorId ?? null)
+    : user.sectorId!;
+
+  if (sectorScope) {
+    await syncTripSuggestions(sectorScope, types);
+    await movimentPalletTripSuggestionRepository.reconcileCompletedAcceptedInSector(
+      sectorScope,
+      types,
+    );
+  }
 
   const rows =
     await movimentPalletTripSuggestionRepository.findManyOpenListableForOperator(
-      user.sectorId,
+      sectorScope,
       types,
     );
+
+  const blockedMachineIds =
+    await findBlockedMachineIdsForTransportInSector(sectorScope);
+
+  const preferredMachineIdList =
+    await listPreferredMachineIdsForOperator(operatorUserId);
+  const preferredMachineIds = new Set(preferredMachineIdList);
+  const lastCompleted =
+    await findLastCompletedTripTaskKindForOperator(operatorUserId);
+  const combinedKindRank = tripQueueKindAffinityRank("combined", lastCompleted);
 
   const suggestions = rows
     .filter((row) => {
       const d = row.deliverTask;
       const p = row.pickupTask;
+      if (blockedMachineIds.has(row.machineId)) {
+        return false;
+      }
       return isOpenTripTaskPairValid(
         d.status,
         p.status,
@@ -608,9 +744,12 @@ export async function listTripRouteSuggestionsForOperator(
     .map((row) => ({
       kind: "COMBINE_DELIVER_AND_PICKUP_AT_MACHINE" as const,
       machine: row.machine,
+      preferredMachine: preferredMachineIds.has(row.machineId),
       effectiveCritical:
         row.deliverTask.isCritical || row.pickupTask.isCritical,
-      message: `Entregar pallet na máquina ${row.machine.name} e retirar o pallet finalizado na mesma maquina.`,
+      message: preferredMachineIds.has(row.machineId)
+        ? `Prioridade vinculada — entregar e retirar na maquina ${row.machine.name}.`
+        : `Entregar pallet na máquina ${row.machine.name} e retirar o pallet finalizado na mesma maquina.`,
       deliverTask: row.deliverTask,
       pickupTask: row.pickupTask,
       tripSuggestion: {
@@ -622,25 +761,40 @@ export async function listTripRouteSuggestionsForOperator(
         updatedAt: row.updatedAt,
       },
     }))
-    .sort((a, b) => {
-      if (a.effectiveCritical !== b.effectiveCritical) {
-        return a.effectiveCritical ? -1 : 1;
-      }
-      const aAt = Math.min(
-        new Date(a.deliverTask.createdAt).getTime(),
-        new Date(a.pickupTask.createdAt).getTime(),
-      );
-      const bAt = Math.min(
-        new Date(b.deliverTask.createdAt).getTime(),
-        new Date(b.pickupTask.createdAt).getTime(),
-      );
-      return aAt - bAt;
-    });
+    .sort((a, b) =>
+      compareTripQueuePriority(
+        {
+          preferredMachine: a.preferredMachine,
+          effectiveCritical: a.effectiveCritical,
+          kindRank: combinedKindRank,
+          sortAt: Math.min(
+            new Date(a.deliverTask.createdAt).getTime(),
+            new Date(a.pickupTask.createdAt).getTime(),
+          ),
+        },
+        {
+          preferredMachine: b.preferredMachine,
+          effectiveCritical: b.effectiveCritical,
+          kindRank: combinedKindRank,
+          sortAt: Math.min(
+            new Date(b.deliverTask.createdAt).getTime(),
+            new Date(b.pickupTask.createdAt).getTime(),
+          ),
+        },
+      ),
+    );
 
   const operatingMode = assertOperatingMode(user.isOperating!);
   const linked = linkedOpenTripTaskIdsFromRows(rows);
   let { standalonePickupTasks, standaloneDeliverTasks } =
-    await listStandaloneTripTasksForSector(user.sectorId, operatingMode, linked);
+    await listStandaloneTripTasksForSector(
+      sectorScope,
+      operatingMode,
+      linked,
+      blockedMachineIds,
+      preferredMachineIds,
+      lastCompleted,
+    );
 
   if (
     suggestions.length === 0 &&
@@ -648,18 +802,31 @@ export async function listTripRouteSuggestionsForOperator(
     standaloneDeliverTasks.length === 0
   ) {
     const fallback = await listOneNonCriticalStandaloneFallback(
-      user.sectorId,
+      sectorScope,
       operatingMode,
       linked,
+      blockedMachineIds,
+      lastCompleted,
     );
     standalonePickupTasks = fallback.standalonePickupTasks;
     standaloneDeliverTasks = fallback.standaloneDeliverTasks;
   }
 
+  const hasPreferred =
+    suggestions.some((s) => s.preferredMachine) ||
+    standalonePickupTasks.some((s) => s.preferredMachine) ||
+    standaloneDeliverTasks.some((s) => s.preferredMachine);
   const hasCritical =
     suggestions.some((s) => s.effectiveCritical) ||
     standalonePickupTasks.some((s) => s.effectiveCritical) ||
     standaloneDeliverTasks.some((s) => s.effectiveCritical);
+
+  const affinityHint =
+    !hasPreferred && !hasCritical && lastCompleted === "PICKUP"
+      ? "Apos retirada, priorizamos entrega+retirada ou entrega."
+      : !hasPreferred && !hasCritical && lastCompleted === "DELIVER"
+        ? "Apos abastecimento, priorizamos entrega+retirada ou retirada."
+        : undefined;
 
   return {
     suggestions,
@@ -667,9 +834,13 @@ export async function listTripRouteSuggestionsForOperator(
     standaloneDeliverTasks,
     priorityContext: {
       hasCritical,
-      hint: hasCritical
-        ? "Existem tarefas criticas no setor — priorize-as."
-        : undefined,
+      hasPreferredMachine: hasPreferred,
+      lastCompletedTaskKind: lastCompleted,
+      hint: hasPreferred
+        ? "Existem maquinas vinculadas a voce — elas cortam a fila."
+        : hasCritical
+          ? "Existem tarefas criticas no setor — priorize-as."
+          : affinityHint,
     },
   };
 }
@@ -691,8 +862,14 @@ export async function acceptTripRouteSuggestion(
   if (full.status !== MovimentPalletTripSuggestionStatus.OPEN) {
     throw new TripRouteSuggestionNotOpenError();
   }
-  if (full.machine.sectorId !== user.sectorId) {
+  if (!isAdminOrSuperAdmin(role) && full.machine.sectorId !== user.sectorId) {
     throw new TripRouteSuggestionAcceptForbiddenError();
+  }
+
+  if (await isMachineDeliveryBlockedFromTransportQueue(full.machine)) {
+    throw new MovimentPalletDeliverTaskAcceptError(
+      "Maquina em producao — aguardando liberacao do abastecimento.",
+    );
   }
 
   if (
@@ -780,6 +957,14 @@ export async function acceptOpenDeliverTaskForMovimentOperator(
   if (!task.acceptedBySupply || !task.preparedAt) {
     throw new MovimentPalletDeliverTaskAcceptError(
       "Pallet ainda nao esta pronto.",
+    );
+  }
+  if (
+    task.machine &&
+    (await isMachineDeliveryBlockedFromTransportQueue(task.machine))
+  ) {
+    throw new MovimentPalletDeliverTaskAcceptError(
+      "Maquina em producao — aguardando liberacao do abastecimento.",
     );
   }
   if (
@@ -888,6 +1073,25 @@ export async function completeDeliverTaskToMachine(
       preparedAt: updated.preparedAt,
       machine: updated.machine,
     });
+
+    // Entrega concluída: a máquina volta a produzir, então retorna para TRABALHANDO.
+    if (
+      updated.machine.productionStatus !== MachineProductionStatus.TRABALHANDO
+    ) {
+      const machineAfter = await machineRepository.update(updated.machine.id, {
+        productionStatus: MachineProductionStatus.TRABALHANDO,
+      });
+      await syncDeliveryTransportReadyForMachine(
+        machineAfter.id,
+        machineAfter.productionStatus,
+      );
+      operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated({
+        machineId: machineAfter.id,
+        sectorId: machineAfter.sectorId,
+        productionStatus: machineAfter.productionStatus,
+        operatorUserId: machineAfter.userId ?? null,
+      });
+    }
   }
 
   return { task: updated, deliveryTask: updated, request: updated };

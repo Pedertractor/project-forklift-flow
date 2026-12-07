@@ -36,3 +36,26 @@
   min-height: 100svh;
   width: 100%;
 }
+
+/* Círculo do número da etapa piscando devagar enquanto o transporte executa a atividade. */
+@keyframes step-badge-blink {
+  0%,
+  100% {
+    background-color: #18181b;
+    box-shadow: 0 0 0 0 rgb(24 24 27 / 0.35);
+  }
+  50% {
+    background-color: #a1a1aa;
+    box-shadow: 0 0 0 4px rgb(24 24 27 / 0);
+  }
+}
+
+.step-badge-blink {
+  animation: step-badge-blink 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-badge-blink {
+    animation: none;
+  }
+}

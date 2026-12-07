@@ -88,6 +88,31 @@ export class AssignMachineUserError extends Error {
   }
 }
 
+export class MachineStreetNotFoundError extends Error {
+  constructor(message = "Rua da maquina nao encontrada.") {
+    super(message);
+    this.name = "MachineStreetNotFoundError";
+  }
+}
+
+export class MachineStreetInUseError extends Error {
+  constructor(
+    message = "Existem maquinas vinculadas a esta rua; nao e possivel excluir.",
+  ) {
+    super(message);
+    this.name = "MachineStreetInUseError";
+  }
+}
+
+export class MachineStreetSectorMismatchError extends Error {
+  constructor(
+    message = "A rua informada nao pertence ao setor da maquina.",
+  ) {
+    super(message);
+    this.name = "MachineStreetSectorMismatchError";
+  }
+}
+
 export class MachineReplenishmentRequestNotFoundError extends Error {
   constructor(message = "Solicitacao de reposicao nao encontrada.") {
     super(message);
@@ -136,10 +161,19 @@ export class PickupTaskNotOnOperatorMachineError extends Error {
 
 export class OperatorRequestBlockedByPalletAtReceivingError extends Error {
   constructor(
-    message = 'Ha pallet no recebimento aguardando transporte. Solicite apenas a retirada do pallet na maquina para abrir a sugestao de entrega e retirada.',
+    message = 'Ha pallet destinado a esta maquina (no recebimento ou a caminho). Nova solicitacao de abastecimento so apos a entrega na maquina. Solicite apenas a retirada do pallet na maquina.',
   ) {
     super(message)
     this.name = 'OperatorRequestBlockedByPalletAtReceivingError'
+  }
+}
+
+export class OperatorSupplyRequestAlreadyOpenError extends Error {
+  constructor(
+    message = 'Ja existe uma solicitacao de abastecimento em aberto para esta maquina. Solicite apenas a retirada do pallet — ela sera amarrada automaticamente ao abastecimento ja aberto.',
+  ) {
+    super(message)
+    this.name = 'OperatorSupplyRequestAlreadyOpenError'
   }
 }
 
@@ -185,6 +219,22 @@ export class OperatorMachineNotBoundError extends Error {
   ) {
     super(message);
     this.name = "OperatorMachineNotBoundError";
+  }
+}
+
+export class ToolingNotFoundError extends Error {
+  constructor(message = "Ferramental nao encontrado.") {
+    super(message);
+    this.name = "ToolingNotFoundError";
+  }
+}
+
+export class ToolingMachineMismatchError extends Error {
+  constructor(
+    message = "O ferramental informado nao pertence a maquina em operacao.",
+  ) {
+    super(message);
+    this.name = "ToolingMachineMismatchError";
   }
 }
 
@@ -248,6 +298,29 @@ export class MachineNotInOperatorSectorError extends Error {
   ) {
     super(message);
     this.name = "MachineNotInOperatorSectorError";
+  }
+}
+
+export class MachineSectorAccessDeniedError extends Error {
+  constructor(
+    message = "Sem permissao para acessar maquinas de outro setor.",
+  ) {
+    super(message);
+    this.name = "MachineSectorAccessDeniedError";
+  }
+}
+
+export class MovimentOperatorMachineLinkNotFoundError extends Error {
+  constructor(message = "Vinculo operador-maquina nao encontrado.") {
+    super(message);
+    this.name = "MovimentOperatorMachineLinkNotFoundError";
+  }
+}
+
+export class MovimentOperatorMachineLinkInvalidError extends Error {
+  constructor(message = "Vinculo operador-maquina invalido.") {
+    super(message);
+    this.name = "MovimentOperatorMachineLinkInvalidError";
   }
 }
 
@@ -414,5 +487,28 @@ export class MovimentPalletPickupTaskAcceptError extends Error {
   ) {
     super(message);
     this.name = "MovimentPalletPickupTaskAcceptError";
+  }
+}
+
+export class OperatorSupplyRequestNotFoundError extends Error {
+  constructor(message = 'Solicitacao de abastecimento nao encontrada.') {
+    super(message)
+    this.name = 'OperatorSupplyRequestNotFoundError'
+  }
+}
+
+export class OperatorSupplyRequestNotOnOperatorMachineError extends Error {
+  constructor(message = 'Esta solicitacao de abastecimento nao pertence a maquina em operacao.') {
+    super(message)
+    this.name = 'OperatorSupplyRequestNotOnOperatorMachineError'
+  }
+}
+
+export class OperatorSupplyRequestCannotBeCanceledError extends Error {
+  constructor(
+    message = 'Nao e possivel cancelar: o abastecimento ja montou o pallet.',
+  ) {
+    super(message)
+    this.name = 'OperatorSupplyRequestCannotBeCanceledError'
   }
 }

@@ -1,3 +1,5 @@
+import { MachineMetaText } from '@/components/machines/MachineMetaText';
+import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
 import { DataTableCard } from '@/components/ui/table';
 import {
   formatTaskDate,
@@ -10,7 +12,6 @@ import type { ReplenishmentRequestListItem } from '@/types/replenishment-request
 import type { RequestStatusValue } from '@/types/replenishment-request.types';
 import {
   AlertTriangle,
-  Box,
   CheckIcon,
   ChevronRight,
   Clock3,
@@ -134,6 +135,10 @@ function ReplenishmentRequestMobileCard({
             <p className="m-0 truncate text-sm font-semibold text-zinc-900">
               {row.destination.name}
             </p>
+            <MachineMetaText
+              assetNumber={row.destination.assetNumber}
+              pillar={row.destination.pillar}
+            />
             <p className="m-0 truncate text-xs text-zinc-500">
               {row.destination.sector.typeSector}
             </p>
@@ -153,8 +158,8 @@ function ReplenishmentRequestMobileCard({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <MobileStat icon={Box} iconClass="text-blue-500" label="Prisma">
-          <span className="font-mono">{row.movementCube}</span>
+        <MobileStat label="Prisma">
+          <PrismaCube value={row.movementCube} className="mt-0.5 h-auto w-10" />
         </MobileStat>
         <MobileStat
           iconSrc={replenishmentMovimentTypeIconPath(row.typeMovimentPallet)}
@@ -312,18 +317,16 @@ export function ReplenishmentRequestsTable({
                   <div className="font-medium text-zinc-900">
                     {row.destination.name}
                   </div>
+                  <MachineMetaText
+                    assetNumber={row.destination.assetNumber}
+                    pillar={row.destination.pillar}
+                  />
                   <div className="text-xs text-zinc-500">
                     {row.destination.sector.typeSector}
                   </div>
                 </td>
-                <td className="px-3 py-3 font-mono text-zinc-800">
-                  <span className="flex items-center gap-2">
-                    <Box
-                      className="size-4 shrink-0 text-blue-500"
-                      aria-hidden
-                    />
-                    {row.movementCube}
-                  </span>
+                <td className="px-3 py-2">
+                  <PrismaCube value={row.movementCube} className="h-auto w-11" />
                 </td>
                 {showHistoryColumns ? (
                   <td className="px-3 py-3 text-zinc-700">

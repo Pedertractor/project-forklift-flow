@@ -1,5 +1,6 @@
 /** Valores alinhados ao Prisma / API. */
 
+import type { MachineStreetBrief } from '@/types/machine.types';
 import type { MovimentPalletEquipmentType } from '@/types/moviment-pallet.types';
 import type { ReplenishmentMovimentType } from '@/types/replenishment-moviment.types';
 
@@ -41,6 +42,9 @@ export interface OperatorRequestDestinationBrief {
   id: string;
   name: string;
   userId: string | null;
+  assetNumber?: string | null;
+  pillar?: string | null;
+  machineStreet?: MachineStreetBrief | null;
   typeMachine: { id: string; name: string };
   sector: { id: string; typeSector: string };
 }
@@ -149,8 +153,16 @@ export interface TripCombinedSuggestionApi {
   kind: 'COMBINE_DELIVER_AND_PICKUP_AT_MACHINE';
   typeMovimentPallet: TypeMovimentPalletApi;
   effectivePriority: PriorityLevelApi;
+  /** Máquina vinculada ao operador — corta a fila. */
+  preferredMachine?: boolean;
   deferRecommended: boolean;
-  machine: { id: string; name: string };
+  machine: {
+    id: string;
+    name: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: MachineStreetBrief | null;
+  };
   message: string;
   suggestedOrder: TripFlowStepApi[];
   deliverTask: OperatorPickupTaskQueueItem;
@@ -163,8 +175,15 @@ export interface TripStandalonePickupApi {
   kind: 'PICKUP_ONLY_AT_MACHINE';
   typeMovimentPallet: TypeMovimentPalletApi;
   effectivePriority: PriorityLevelApi;
+  preferredMachine?: boolean;
   deferRecommended: boolean;
-  machine: { id: string; name: string };
+  machine: {
+    id: string;
+    name: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: MachineStreetBrief | null;
+  };
   message: string;
   suggestedOrder: TripFlowStepApi[];
   pickupTask: OperatorPickupTaskQueueItem;
@@ -175,16 +194,27 @@ export interface TripStandaloneDeliverApi {
   kind: 'DELIVER_ONLY_TO_MACHINE';
   typeMovimentPallet: TypeMovimentPalletApi;
   effectivePriority: PriorityLevelApi;
+  preferredMachine?: boolean;
   deferRecommended: boolean;
-  machine: { id: string; name: string };
+  machine: {
+    id: string;
+    name: string;
+    assetNumber?: string | null;
+    pillar?: string | null;
+    machineStreet?: MachineStreetBrief | null;
+  };
   message: string;
   suggestedOrder: TripFlowStepApi[];
   requestId: string;
   deliverTask: OperatorPickupTaskQueueItem | null;
 }
 
+/** Última tarefa concluída pelo operador (para alternância da sugestão). */
+export type LastCompletedTripTaskKindApi = 'DELIVER' | 'PICKUP';
+
 export interface TripSuggestionsPriorityContext {
   mostUrgentOpenInSector: PriorityLevelApi | null;
+  lastCompletedTaskKind?: LastCompletedTripTaskKindApi | null;
   hint?: string;
 }
 

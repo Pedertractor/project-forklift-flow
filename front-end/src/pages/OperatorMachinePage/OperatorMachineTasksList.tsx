@@ -1,30 +1,43 @@
-import { ArrowDownLeft, ArrowUpRight, Package } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowDownLeft, ArrowUpRight, Forklift, Package } from 'lucide-react';
 import { HorizontalActivityStepper } from '@/components/activity/HorizontalActivityStepper';
+import {
+  deliveryFlowStepTimings,
+  pickupFlowStepTimings,
+  pickupWithReplenishmentFlowStepTimings,
+  supplyOnlyFlowStepTimings,
+} from './operator-machine-flow-timings';
 import { Button } from '@/components/ui/brand-button';
 import { Card } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
+import { formatDurationMs } from '@/utils/formatDurationMs';
 import type {
   DeliveryTaskListItem,
   PickupTaskListItem,
+  TaskOperatedWithValue,
 } from '@/types/machine-task.types';
 import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
 import {
+  movimentTypeLabel,
+} from '@/utils/operator-moviment-display';
+import {
   buildOperatorMachineTaskRows,
   formatTaskDate,
+  operatorMachineRowTimerStartIso,
   type OperatorMachineTaskListRow,
 } from './operator-machine-display';
 import {
-  COMBINED_FLOW_STEPS,
-  combinedFlowHeadline,
-  combinedFlowStepStatusesFromTasks,
   DELIVERY_FLOW_STEPS,
   deliveryFlowHeadline,
   deliveryFlowStepStatusesFromTask,
   deriveDeliveryFlowPhaseFromTask,
   derivePickupFlowPhaseFromTask,
-  findOpenReplenishmentDelivery,
-  findReplenishmentDeliveryForPickup,
+  findDeliveryForPickup,
+  findDeliveryForSupplyRequest,
+  findSupplyForPickup,
   PICKUP_FLOW_STEPS,
   PICKUP_WITH_REPLENISHMENT_FLOW_STEPS,
+  PICKUP_WITH_REPLENISHMENT_FLOW_STEPS_TV,
   pickupFlowHeadline,
   pickupFlowStepStatusesFromTask,
   pickupWithReplenishmentFlowHeadline,
@@ -33,22 +46,74 @@ import {
   supplyOnlyFlowHeadline,
   supplyOnlyFlowStepStatuses,
 } from './operator-machine-flow';
-import { EmptyStateMessage } from '@/components/empty-state-message/empty-state-message';
 import AccordionLoader from '@/components/accordionLoader/accordion-loader';
+import { EmptyStateMessage } from '@/components/empty-state-message/empty-state-message';
 
-function TaskKindIcon({ kind }: { kind: OperatorMachineTaskListRow['kind'] }) {
-  if (kind === 'COMBINED') {
+/** Cronômetro desde a solicitação (atualiza a cada segundo). */
+function FlowRequestTimer({
+  startIso,
+  dark,
+  compact,
+}: {
+  startIso: string;
+  dark: boolean;
+  compact: boolean;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const start = new Date(startIso).getTime();
+  const elapsed = Number.isFinite(start) ? now - start : null;
+
+  return (
+    <time
+      dateTime={startIso}
+      title="Tempo desde a solicitação"
+      className={cn(
+        'shrink-0 tabular-nums font-semibold tracking-tight',
+        dark ? 'text-sky-300' : 'text-brand',
+        compact ? 'text-base sm:text-lg' : 'text-sm',
+      )}
+    >
+      {formatDurationMs(elapsed)}
+    </time>
+  );
+}
+
+function TaskKindIcon({
+  kind,
+  linkedToReplenishmentFlow = false,
+  dark = false,
+}: {
+  kind: OperatorMachineTaskListRow['kind'];
+  linkedToReplenishmentFlow?: boolean;
+  dark?: boolean;
+}) {
+  const arrowTone = dark ? 'text-black' : undefined;
+
+  if (kind === 'PICKUP' && linkedToReplenishmentFlow) {
     return (
       <span className="inline-flex shrink-0 items-center gap-0.5" aria-hidden>
-        <ArrowUpRight className="size-3.5 rounded-full bg-green-200" />
-        <ArrowDownLeft className="size-3.5 rounded-full bg-red-200" />
+        <ArrowUpRight
+          className={cn('size-4 rounded-full bg-green-200', arrowTone)}
+        />
+        <ArrowDownLeft
+          className={cn('size-4 rounded-full bg-red-200', arrowTone)}
+        />
       </span>
     );
   }
   if (kind === 'DELIVERY') {
     return (
       <ArrowUpRight
-        className="size-4 shrink-0 rounded-full bg-green-200"
+        className={cn(
+          'size-4 shrink-0 rounded-full bg-green-200',
+          arrowTone,
+        )}
         aria-hidden
       />
     );
@@ -56,23 +121,26 @@ function TaskKindIcon({ kind }: { kind: OperatorMachineTaskListRow['kind'] }) {
   if (kind === 'PICKUP') {
     return (
       <ArrowDownLeft
-        className="size-4 shrink-0 rounded-full bg-red-200"
+        className={cn('size-4 shrink-0 rounded-full bg-red-200', arrowTone)}
         aria-hidden
       />
     );
   }
-  return <Package className="size-4 shrink-0 text-amber-700" aria-hidden />;
+  return <Package className="size-4 shrink-0 text-sky-400" aria-hidden />;
 }
 
-function flowCardTitle(row: OperatorMachineTaskListRow): string {
+function flowCardTitle(
+  row: OperatorMachineTaskListRow,
+  compact = false,
+): string {
   switch (row.kind) {
-    case 'COMBINED':
-      return 'Entrega de pallet + Retirada de pallet';
     case 'DELIVERY':
       return 'Entrega de pallet';
     case 'PICKUP':
-      return row.triggersReplenishment
-        ? 'Entrega de pallet + Retirada de pallet'
+      return row.linkedToReplenishmentFlow
+        ? compact
+          ? 'Entrega + Retirada'
+          : 'Entrega de pallet + Retirada de pallet'
         : 'Retirada de pallet';
     default:
       return 'Solicitação ao abastecimento';
@@ -109,6 +177,30 @@ export interface OperatorMachineTasksListProps {
   busy?: boolean;
   cancelPickupPendingId?: string | null;
   onRequestCancelPickup?: (pickupTaskId: string) => void;
+  cancelSupplyPendingId?: string | null;
+  onRequestCancelSupply?: (supplyRequestId: string) => void;
+  /** Exibe nome da máquina no card (monitor TV / multi-máquina). */
+  showMachineName?: boolean;
+  /** Mensagem quando não há fluxos (default: texto da dobra). */
+  emptyTitle?: string;
+  className?: string;
+  /** Cards e stepper mais densos (monitor TV). */
+  compact?: boolean;
+  /** Aparência para fundo escuro. */
+  dark?: boolean;
+  /** Mini cronômetro em cada etapa da linha do tempo (monitor TV). */
+  showStepTimers?: boolean;
+  /**
+   * Linhas já calculadas (bypassa `buildOperatorMachineTaskRows` interno).
+   *
+   * Necessário quando o chamador recorta `deliveryTasks`/`pickupTasks`/
+   * `supplyRequests` para renderizar um único card por vez (monitor TV): o
+   * recorte tira do contexto as retiradas irmãs da mesma máquina, e recalcular
+   * `linkedToReplenishmentFlow` só com 1 item sempre dá "vinculado" — duplicando
+   * o card de "Entrega + Retirada". Calcule as `rows` uma vez com as listas
+   * completas da máquina e passe aqui.
+   */
+  rows?: OperatorMachineTaskListRow[];
 }
 
 export function OperatorMachineTasksList({
@@ -120,12 +212,19 @@ export function OperatorMachineTasksList({
   busy = false,
   cancelPickupPendingId = null,
   onRequestCancelPickup,
+  cancelSupplyPendingId = null,
+  onRequestCancelSupply,
+  showMachineName = false,
+  emptyTitle = 'Nenhuma solicitação em aberto. Se necessário, solicite uma retirada ou abastecimento de pallet.',
+  className,
+  compact = false,
+  dark = false,
+  showStepTimers = false,
+  rows: rowsOverride,
 }: OperatorMachineTasksListProps) {
-  const rows = buildOperatorMachineTaskRows(
-    deliveryTasks,
-    pickupTasks,
-    supplyRequests,
-  );
+  const rows =
+    rowsOverride ??
+    buildOperatorMachineTaskRows(deliveryTasks, pickupTasks, supplyRequests);
 
   if (loading) {
     return (
@@ -137,20 +236,23 @@ export function OperatorMachineTasksList({
 
   if (error) {
     return (
-      <p className="m-0 text-sm text-red-700">
+      <p
+        className={cn(
+          'm-0 text-sm',
+          dark ? 'text-red-300' : 'text-red-700',
+        )}
+      >
         {error.message || 'Erro ao carregar solicitações.'}
       </p>
     );
   }
 
   if (rows.length === 0) {
-    return (
-      <EmptyStateMessage title="Nenhuma solicitação em aberto. Se necessário, solicite uma retirada ou abastecimento de pallet." />
-    );
+    return <EmptyStateMessage title={emptyTitle} />;
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={className ?? (compact ? 'flex flex-col gap-2' : 'flex flex-col gap-4')}>
       {rows.map((row) => (
         <RequestFlowCard
           key={`${row.kind}-${row.id}`}
@@ -161,6 +263,12 @@ export function OperatorMachineTasksList({
           busy={busy}
           cancelPickupPendingId={cancelPickupPendingId}
           onRequestCancelPickup={onRequestCancelPickup}
+          cancelSupplyPendingId={cancelSupplyPendingId}
+          onRequestCancelSupply={onRequestCancelSupply}
+          showMachineName={showMachineName}
+          compact={compact}
+          dark={dark}
+          showStepTimers={showStepTimers}
         />
       ))}
     </div>
@@ -168,6 +276,7 @@ export function OperatorMachineTasksList({
 }
 
 interface RequestFlowCardProps {
+  showStepTimers?: boolean;
   row: OperatorMachineTaskListRow;
   deliveryTasks: DeliveryTaskListItem[];
   pickupTasks: PickupTaskListItem[];
@@ -175,6 +284,69 @@ interface RequestFlowCardProps {
   busy: boolean;
   cancelPickupPendingId: string | null;
   onRequestCancelPickup?: (pickupTaskId: string) => void;
+  cancelSupplyPendingId?: string | null;
+  onRequestCancelSupply?: (supplyRequestId: string) => void;
+  showMachineName?: boolean;
+  compact?: boolean;
+  dark?: boolean;
+}
+
+function resolveMachineLabel(
+  deliveryTask: DeliveryTaskListItem | null,
+  pickupTask: PickupTaskListItem | null,
+  supplyRequest: OperatorMachineSupplyRequestListItem | null,
+): string | null {
+  const machine =
+    deliveryTask?.machine ??
+    pickupTask?.machine ??
+    supplyRequest?.machine ??
+    null;
+  if (!machine) return null;
+  const parts = [machine.name];
+  if (machine.assetNumber) parts.push(`Pat. ${machine.assetNumber}`);
+  if (machine.pillar) parts.push(`Pilar ${machine.pillar}`);
+  return parts.join(' · ');
+}
+
+type TransportAssignedTask = Pick<
+  DeliveryTaskListItem,
+  | 'status'
+  | 'assignedAt'
+  | 'assignedOperatorId'
+  | 'assignedMovimentPalletId'
+  | 'operatedWith'
+  | 'assignedOperator'
+>;
+
+function isTransportAccepted(task: TransportAssignedTask | null | undefined): boolean {
+  if (!task) return false;
+  return Boolean(
+    task.assignedAt ||
+      task.assignedOperatorId ||
+      task.assignedMovimentPalletId ||
+      task.status === 'ASSIGNED' ||
+      task.status === 'IN_PROGRESS',
+  );
+}
+
+/**
+ * Equipamento do transporte que aceitou a task (ou o deliver do continuum
+ * vinculado). Só retorna após o aceite.
+ */
+function resolveAcceptedTransportEquipment(
+  deliveryTask: DeliveryTaskListItem | null,
+  pickupTask: PickupTaskListItem | null,
+  replenishmentDelivery: DeliveryTaskListItem | null,
+): TaskOperatedWithValue | null {
+  const candidates = [deliveryTask, replenishmentDelivery, pickupTask];
+  for (const task of candidates) {
+    if (!isTransportAccepted(task)) continue;
+    if (task?.operatedWith) return task.operatedWith;
+    if (task?.assignedOperator?.isOperating) {
+      return task.assignedOperator.isOperating;
+    }
+  }
+  return null;
 }
 
 function RequestFlowCard({
@@ -185,140 +357,324 @@ function RequestFlowCard({
   busy,
   cancelPickupPendingId,
   onRequestCancelPickup,
+  cancelSupplyPendingId = null,
+  onRequestCancelSupply,
+  showMachineName = false,
+  compact = false,
+  dark = false,
+  showStepTimers = false,
 }: RequestFlowCardProps) {
   const deliveryTask =
-    row.kind === 'DELIVERY'
-      ? findDeliveryTask(deliveryTasks, row.id)
-      : row.kind === 'COMBINED'
-        ? findDeliveryTask(deliveryTasks, row.deliveryId)
-        : null;
+    row.kind === 'DELIVERY' ? findDeliveryTask(deliveryTasks, row.id) : null;
   const pickupTask =
-    row.kind === 'PICKUP'
-      ? findPickupTask(pickupTasks, row.id)
-      : row.kind === 'COMBINED'
-        ? findPickupTask(pickupTasks, row.pickupId)
-        : null;
+    row.kind === 'PICKUP' ? findPickupTask(pickupTasks, row.id) : null;
   const supplyRequest =
     row.kind === 'SUPPLY'
       ? findSupplyRequest(supplyRequests, row.id)
-      : row.kind === 'PICKUP' && row.linkedSupplyRequestId
-        ? findSupplyRequest(supplyRequests, row.linkedSupplyRequestId)
+      : row.kind === 'PICKUP' && row.linkedToReplenishmentFlow && pickupTask
+        ? findSupplyForPickup(pickupTask, supplyRequests)
         : null;
   const replenishmentDelivery =
-    row.kind === 'PICKUP' && row.triggersReplenishment && pickupTask
-      ? findReplenishmentDeliveryForPickup(
-          deliveryTasks,
-          supplyRequests,
-          pickupTask.machineId,
-        )
-      : row.kind === 'SUPPLY'
-        ? findOpenReplenishmentDelivery(deliveryTasks, row.machineId)
+    row.kind === 'PICKUP' && row.linkedToReplenishmentFlow && pickupTask
+      ? findDeliveryForPickup(pickupTask, supplyRequests, deliveryTasks)
+      : row.kind === 'SUPPLY' && supplyRequest
+        ? findDeliveryForSupplyRequest(deliveryTasks, supplyRequest)
         : null;
 
   const showCancelButton =
     row.kind === 'PICKUP' && row.canCancel && onRequestCancelPickup;
+  const showCancelSupplyButton =
+    row.kind === 'SUPPLY' && row.canCancel && onRequestCancelSupply;
 
-  return (
-    <Card className="flex flex-col border border-zinc-200 p-0 shadow-sm">
-      <div className="border-b border-zinc-100 px-4 py-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h3 className="m-0 flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-900">
-              {flowCardTitle(row)}
-              <TaskKindIcon kind={row.kind} />
-            </h3>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              {row.isCritical ? (
-                <span className="inline-flex rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200">
-                  Crítico
-                </span>
-              ) : null}
-              <time className="text-xs text-zinc-500" dateTime={row.createdAt}>
-                {formatTaskDate(row.createdAt)}
-              </time>
-            </div>
-          </div>
+  const machineLabel = showMachineName
+    ? resolveMachineLabel(deliveryTask, pickupTask, supplyRequest)
+    : null;
 
-          {showCancelButton ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="shrink-0 self-end text-red-700 hover:bg-red-50"
-              disabled={busy}
-              onClick={() => onRequestCancelPickup(row.id)}
+  const acceptedEquipment = resolveAcceptedTransportEquipment(
+    deliveryTask,
+    pickupTask,
+    replenishmentDelivery,
+  );
+  const equipmentLabel = acceptedEquipment
+    ? movimentTypeLabel(acceptedEquipment)
+    : null;
+  const showForkliftIcon = acceptedEquipment === 'FORKLIFT';
+  const palletTruckIconSrc =
+    acceptedEquipment === 'PALLET_TRUCK'
+      ? dark
+        ? '/PALLET_TRUCK_WHITE.png'
+        : '/PALLET_TRUCK.png'
+      : null;
+
+  const metaBlock = (
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0 flex-1">
+        {machineLabel ? (
+          <p
+            className={cn(
+              'm-0 truncate font-semibold tracking-wide text-brand',
+              dark
+                ? 'mb-1 text-sm normal-case sm:text-base'
+                : compact
+                  ? 'mb-0.5 text-[11px] normal-case'
+                  : 'mb-1 text-xs uppercase',
+            )}
+          >
+            {machineLabel}
+          </p>
+        ) : null}
+        <h3
+          className={cn(
+            'm-0 flex items-center gap-1.5 font-semibold tracking-tight',
+            dark
+              ? 'text-base sm:text-lg text-zinc-100'
+              : compact
+                ? 'text-xs text-zinc-900'
+                : 'text-sm text-zinc-900',
+          )}
+        >
+          {flowCardTitle(row, compact)}
+          <TaskKindIcon
+            kind={row.kind}
+            linkedToReplenishmentFlow={
+              row.kind === 'PICKUP' && row.linkedToReplenishmentFlow
+            }
+            dark={dark}
+          />
+        </h3>
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-1.5',
+            compact ? 'mt-0.5' : 'mt-1.5',
+          )}
+        >
+          {row.isCritical ? (
+            <span
+              className={cn(
+                'inline-flex rounded-md font-medium ring-1 ring-inset',
+                compact ? 'px-1.5 py-0 text-[10px]' : 'px-2 py-0.5 text-xs',
+                dark
+                  ? 'bg-red-950/60 text-red-300 ring-red-800'
+                  : 'bg-red-50 text-red-800 ring-red-200',
+              )}
             >
-              {cancelPickupPendingId === row.id
-                ? 'Cancelando…'
-                : 'Cancelar solicitação'}
-            </Button>
+              Crítico
+            </span>
           ) : null}
+          <time
+            className={cn(
+              dark ? 'text-zinc-400' : 'text-zinc-500',
+              compact ? 'text-xs sm:text-sm' : 'text-xs',
+            )}
+            dateTime={row.createdAt}
+          >
+            {formatTaskDate(row.createdAt)}
+          </time>
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-4 p-4">
-        {row.kind === 'COMBINED' && deliveryTask && pickupTask ? (
+      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        {showCancelButton ? (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(
+              'shrink-0 text-red-700 hover:bg-red-50',
+              dark && 'border-red-800 text-red-300 hover:bg-red-950/50',
+              compact && 'h-8 px-2 text-xs',
+            )}
+            disabled={busy}
+            onClick={() => onRequestCancelPickup(row.id)}
+          >
+            {cancelPickupPendingId === row.id
+              ? 'Cancelando…'
+              : row.kind === 'PICKUP' && row.linkedToReplenishmentFlow
+                ? 'Cancelar solicitação'
+                : 'Cancelar retirada'}
+          </Button>
+        ) : null}
+        {showCancelSupplyButton ? (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(
+              'shrink-0 text-red-700 hover:bg-red-50',
+              dark && 'border-red-800 text-red-300 hover:bg-red-950/50',
+              compact && 'h-8 px-2 text-xs',
+            )}
+            disabled={busy}
+            onClick={() => onRequestCancelSupply(row.id)}
+          >
+            {cancelSupplyPendingId === row.id
+              ? 'Cancelando…'
+              : 'Cancelar solicitação'}
+          </Button>
+        ) : null}
+        {(showForkliftIcon || palletTruckIconSrc) && equipmentLabel ? (
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center justify-center rounded-full p-1',
+              dark ? 'bg-zinc-700 text-zinc-100' : 'bg-zinc-200 text-zinc-800',
+              compact ? 'size-8 sm:size-9' : 'size-9',
+            )}
+            title={equipmentLabel}
+          >
+            {showForkliftIcon ? (
+              <Forklift
+                className="size-[70%] stroke-[1.75]"
+                aria-hidden
+              />
+            ) : palletTruckIconSrc ? (
+              <img
+                src={palletTruckIconSrc}
+                alt={equipmentLabel}
+                className="size-[55%] object-contain object-center"
+              />
+            ) : null}
+          </span>
+        ) : null}
+        <FlowRequestTimer
+          startIso={operatorMachineRowTimerStartIso(
+            row,
+            deliveryTasks,
+            pickupTasks,
+            supplyRequests,
+          )}
+          dark={dark}
+          compact={compact}
+        />
+      </div>
+    </div>
+  );
+
+  const stepper = (
+    <>
+      {row.kind === 'DELIVERY' && deliveryTask ? (
+        <HorizontalActivityStepper
+          compact={compact}
+          dark={dark}
+          steps={[...DELIVERY_FLOW_STEPS]}
+          statuses={deliveryFlowStepStatusesFromTask(deliveryTask)}
+          stepTimings={
+            showStepTimers ? deliveryFlowStepTimings(deliveryTask) : undefined
+          }
+          headline={
+            compact
+              ? undefined
+              : deliveryFlowHeadline(
+                  deriveDeliveryFlowPhaseFromTask(deliveryTask),
+                  deliveryTask,
+                )
+          }
+        />
+      ) : null}
+
+      {row.kind === 'PICKUP' && pickupTask ? (
+        row.linkedToReplenishmentFlow ? (
           <HorizontalActivityStepper
-            steps={[...COMBINED_FLOW_STEPS]}
-            statuses={combinedFlowStepStatusesFromTasks(
-              deliveryTask,
+            compact={compact}
+            dark={dark}
+            steps={[
+              ...(compact
+                ? PICKUP_WITH_REPLENISHMENT_FLOW_STEPS_TV
+                : PICKUP_WITH_REPLENISHMENT_FLOW_STEPS),
+            ]}
+            statuses={pickupWithReplenishmentFlowStepStatuses(
+              supplyRequest,
+              replenishmentDelivery,
               pickupTask,
             )}
-            headline={combinedFlowHeadline(deliveryTask, pickupTask)}
+            stepTimings={
+              showStepTimers
+                ? pickupWithReplenishmentFlowStepTimings(
+                    supplyRequest,
+                    replenishmentDelivery,
+                    pickupTask,
+                  )
+                : undefined
+            }
+            headline={
+              compact
+                ? undefined
+                : pickupWithReplenishmentFlowHeadline(
+                    supplyRequest,
+                    replenishmentDelivery,
+                    pickupTask,
+                  )
+            }
           />
-        ) : null}
-
-        {row.kind === 'DELIVERY' && deliveryTask ? (
+        ) : (
           <HorizontalActivityStepper
-            steps={[...DELIVERY_FLOW_STEPS]}
-            statuses={deliveryFlowStepStatusesFromTask(deliveryTask)}
-            headline={deliveryFlowHeadline(
-              deriveDeliveryFlowPhaseFromTask(deliveryTask),
-              deliveryTask,
-            )}
+            compact={compact}
+            dark={dark}
+            steps={[...PICKUP_FLOW_STEPS]}
+            statuses={pickupFlowStepStatusesFromTask(pickupTask)}
+            stepTimings={
+              showStepTimers ? pickupFlowStepTimings(pickupTask) : undefined
+            }
+            headline={
+              compact
+                ? undefined
+                : pickupFlowHeadline(
+                    derivePickupFlowPhaseFromTask(pickupTask),
+                    pickupTask,
+                  )
+            }
           />
-        ) : null}
+        )
+      ) : null}
 
-        {row.kind === 'PICKUP' && pickupTask ? (
-          row.triggersReplenishment ? (
-            <HorizontalActivityStepper
-              steps={[...PICKUP_WITH_REPLENISHMENT_FLOW_STEPS]}
-              statuses={pickupWithReplenishmentFlowStepStatuses(
-                supplyRequest,
-                replenishmentDelivery,
-                pickupTask,
-              )}
-              headline={pickupWithReplenishmentFlowHeadline(
-                supplyRequest,
-                replenishmentDelivery,
-                pickupTask,
-              )}
-            />
-          ) : (
-            <HorizontalActivityStepper
-              steps={[...PICKUP_FLOW_STEPS]}
-              statuses={pickupFlowStepStatusesFromTask(pickupTask)}
-              headline={pickupFlowHeadline(
-                derivePickupFlowPhaseFromTask(pickupTask),
-                pickupTask,
-              )}
-            />
-          )
-        ) : null}
+      {row.kind === 'SUPPLY' && supplyRequest ? (
+        <HorizontalActivityStepper
+          compact={compact}
+          dark={dark}
+          steps={[...SUPPLY_ONLY_FLOW_STEPS]}
+          statuses={supplyOnlyFlowStepStatuses(
+            supplyRequest,
+            replenishmentDelivery,
+          )}
+          stepTimings={
+            showStepTimers
+              ? supplyOnlyFlowStepTimings(supplyRequest, replenishmentDelivery)
+              : undefined
+          }
+          headline={
+            compact
+              ? undefined
+              : supplyOnlyFlowHeadline(supplyRequest, replenishmentDelivery)
+          }
+        />
+      ) : null}
+    </>
+  );
 
-        {row.kind === 'SUPPLY' && supplyRequest ? (
-          <HorizontalActivityStepper
-            steps={[...SUPPLY_ONLY_FLOW_STEPS]}
-            statuses={supplyOnlyFlowStepStatuses(
-              supplyRequest,
-              replenishmentDelivery,
+  return (
+    <Card
+      className={cn(
+        'flex flex-col p-0 shadow-sm',
+        dark
+          ? 'border border-zinc-700/80 bg-zinc-900/80'
+          : 'border border-zinc-200 bg-white',
+      )}
+    >
+      {compact ? (
+        <div className="flex flex-1 flex-col gap-1.5 p-2.5">
+          {metaBlock}
+          {stepper}
+        </div>
+      ) : (
+        <>
+          <div
+            className={cn(
+              dark ? 'border-b border-zinc-800' : 'border-b border-zinc-100',
+              'px-4 py-3',
             )}
-            headline={supplyOnlyFlowHeadline(
-              supplyRequest,
-              replenishmentDelivery,
-            )}
-          />
-        ) : null}
-      </div>
+          >
+            {metaBlock}
+          </div>
+          <div className="flex flex-1 flex-col gap-4 p-4">{stepper}</div>
+        </>
+      )}
     </Card>
   );
 }

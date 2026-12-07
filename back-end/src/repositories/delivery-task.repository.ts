@@ -7,14 +7,19 @@ import {
 import { openMachineTaskStatuses } from '../constants/machine-task-status.js'
 import { prisma } from '../lib/prisma.js'
 import { openPoolTypesForOperatingMode } from '../utils/replenishment-moviment-type.js'
+import { machineStreetBriefSelect } from './machine-street.repository.js'
 
 const machineBriefInclude = {
   id: true,
   name: true,
   userId: true,
   sectorId: true,
+  productionStatus: true,
+  assetNumber: true,
+  pillar: true,
   typeMachine: { select: { id: true, name: true } },
   sector: { select: { id: true, typeSector: true } },
+  machineStreet: { select: machineStreetBriefSelect },
 } as const
 
 export const deliveryTaskListInclude = {
@@ -77,12 +82,12 @@ export const deliveryTaskRepository = {
   },
 
   findManyOpenPoolForSectorAndOperatingMode(
-    sectorId: string,
+    sectorId: string | null | undefined,
     operatingMode: IsOperating,
   ) {
     return prisma.deliveryTask.findMany({
       where: {
-        machine: { sectorId },
+        ...(sectorId ? { machine: { sectorId } } : {}),
         status: MachineTaskStatus.CREATED,
         acceptedBySupply: true,
         preparedAt: { not: null },
@@ -108,6 +113,61 @@ export const deliveryTaskRepository = {
     })
   },
 
+  /**
+   * Entrega aberta ainda não acatada pelo transporte (pronta ou só solicitada).
+   * Prefere a mais antiga — base da amarração com a 1ª retirada.
+   */
+  findOpenUnassignedDeliveryForMachine(machineId: string) {
+    return prisma.deliveryTask.findFirst({
+      where: {
+        machineId,
+        status: MachineTaskStatus.CREATED,
+        acceptedBySupply: true,
+        assignedOperatorId: null,
+      },
+      include: deliveryTaskListInclude,
+      orderBy: [
+        { preparedAt: { sort: 'asc', nulls: 'last' } },
+        { createdAt: 'asc' },
+      ],
+    })
+  },
+
+  /** Entrega já acatada / a caminho (empilhadeirista em rota para a máquina). */
+  findOpenAssignedForMachine(machineId: string) {
+    return prisma.deliveryTask.findFirst({
+      where: {
+        machineId,
+        status: {
+          in: [MachineTaskStatus.ASSIGNED, MachineTaskStatus.IN_PROGRESS],
+        },
+        preparedAt: { not: null },
+        assignedOperatorId: { not: null },
+      },
+      include: deliveryTaskListInclude,
+      orderBy: { assignedAt: 'desc' },
+    })
+  },
+
+  findMachineIdsWithOpenPreparedDelivery(machineIds: string[]) {
+    if (machineIds.length === 0) {
+      return Promise.resolve([] as string[])
+    }
+    return prisma.deliveryTask
+      .findMany({
+        where: {
+          machineId: { in: machineIds },
+          status: MachineTaskStatus.CREATED,
+          acceptedBySupply: true,
+          preparedAt: { not: null },
+          assignedOperatorId: null,
+        },
+        select: { machineId: true },
+        distinct: ['machineId'],
+      })
+      .then((rows) => rows.map((r) => r.machineId))
+  },
+
   findLatestCompletedForMachine(machineId: string) {
     return prisma.deliveryTask.findFirst({
       where: {
@@ -115,6 +175,18 @@ export const deliveryTaskRepository = {
         status: MachineTaskStatus.COMPLETED,
       },
       orderBy: { completedAt: 'desc' },
+    })
+  },
+
+  findLatestCompletedByOperator(operatorUserId: string) {
+    return prisma.deliveryTask.findFirst({
+      where: {
+        assignedOperatorId: operatorUserId,
+        status: MachineTaskStatus.COMPLETED,
+        completedAt: { not: null },
+      },
+      orderBy: { completedAt: 'desc' },
+      select: { id: true, completedAt: true },
     })
   },
 
@@ -130,12 +202,12 @@ export const deliveryTaskRepository = {
   },
 
   findManyOpenDeliverForSectorAndOperatingMode(
-    sectorId: string,
+    sectorId: string | null | undefined,
     operatingMode: IsOperating,
   ) {
     return prisma.deliveryTask.findMany({
       where: {
-        machine: { sectorId },
+        ...(sectorId ? { machine: { sectorId } } : {}),
         status: { in: openMachineTaskStatuses },
         typeMovimentPallet: { in: openPoolTypesForOperatingMode(operatingMode) },
       },

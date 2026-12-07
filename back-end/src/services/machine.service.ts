@@ -1,13 +1,18 @@
 import type { PlantMapUnit, Prisma } from '../generated/prisma/client.js'
+import { syncDeliveryTransportReadyForMachine } from '../utils/delivery-transport-ready.js'
+import { MachineProductionStatus } from '../generated/prisma/enums.js'
 import {
   AssignMachineUserError,
   MachineInUseError,
   MachineNotFoundError,
+  MachineStreetNotFoundError,
+  MachineStreetSectorMismatchError,
   SectorNotFoundError,
   TypeMachineNotFoundError,
 } from '../errors/domain-errors.js'
 import { machineRepository } from '../repositories/machine.repository.js'
-import { operatorMovimentPalletWsBroadcastMachineOperatorUpdated } from '../ws/operator-moviment-pallet-ws.hub.js'
+import { machineStreetRepository } from '../repositories/machine-street.repository.js'
+import { operatorMovimentPalletWsBroadcastMachineOperatorUpdated, operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated } from '../ws/operator-moviment-pallet-ws.hub.js'
 import { sectorRepository } from '../repositories/sector.repository.js'
 import { typeMachineRepository } from '../repositories/type-machine.repository.js'
 import { userRepository } from '../repositories/user.repository.js'
@@ -27,6 +32,9 @@ export type CreateMachineInput = {
   typeMachineId: string
   sectorId: string
   userId?: string | null | undefined
+  machineStreetId?: string | null | undefined
+  assetNumber: string
+  pillar: string
 }
 
 export type UpdateMachineInput = {
@@ -35,6 +43,33 @@ export type UpdateMachineInput = {
   typeMachineId?: string
   sectorId?: string
   userId?: string | null
+  machineStreetId?: string | null
+  productionStatus?: MachineProductionStatus
+  assetNumber?: string | null
+  pillar?: string | null
+}
+
+const MACHINE_PRODUCTION_STATUSES = new Set<MachineProductionStatus>([
+  MachineProductionStatus.TRABALHANDO,
+  MachineProductionStatus.ABASTECER,
+])
+
+export function parseMachineProductionStatus(
+  value: unknown,
+): MachineProductionStatus | null {
+  if (
+    value === MachineProductionStatus.TRABALHANDO ||
+    value === MachineProductionStatus.ABASTECER
+  ) {
+    return value
+  }
+  if (typeof value === 'string') {
+    const normalized = value.trim().toUpperCase()
+    if (MACHINE_PRODUCTION_STATUSES.has(normalized as MachineProductionStatus)) {
+      return normalized as MachineProductionStatus
+    }
+  }
+  return null
 }
 
 async function requireMachineById(id: string) {
@@ -66,6 +101,20 @@ async function requireUserExistsIfSet(userId: string) {
   }
 }
 
+async function requireMachineStreetForSector(
+  machineStreetId: string,
+  sectorId: string,
+) {
+  const row = await machineStreetRepository.findUniqueById(machineStreetId)
+  if (!row) {
+    throw new MachineStreetNotFoundError()
+  }
+  if (row.sectorId !== sectorId) {
+    throw new MachineStreetSectorMismatchError()
+  }
+  return row
+}
+
 function buildMachineUpdateData(
   input: UpdateMachineInput,
 ): Prisma.MachineUpdateInput {
@@ -89,6 +138,22 @@ function buildMachineUpdateData(
       data.user = { connect: { id: input.userId } }
     }
   }
+  if (input.machineStreetId !== undefined) {
+    if (input.machineStreetId === null || input.machineStreetId === '') {
+      data.machineStreet = { disconnect: true }
+    } else {
+      data.machineStreet = { connect: { id: input.machineStreetId } }
+    }
+  }
+  if (input.productionStatus !== undefined) {
+    data.productionStatus = input.productionStatus
+  }
+  if (input.assetNumber !== undefined) {
+    data.assetNumber = input.assetNumber
+  }
+  if (input.pillar !== undefined) {
+    data.pillar = input.pillar
+  }
   return data
 }
 
@@ -98,15 +163,31 @@ export async function createMachine(input: CreateMachineInput) {
   if (input.userId !== undefined && input.userId !== null && input.userId !== '') {
     await requireUserExistsIfSet(input.userId)
   }
+  if (
+    input.machineStreetId !== undefined &&
+    input.machineStreetId !== null &&
+    input.machineStreetId !== ''
+  ) {
+    await requireMachineStreetForSector(input.machineStreetId, input.sectorId)
+  }
 
   const data: Prisma.MachineCreateInput = {
     name: input.name.trim(),
     plantUnit: input.plantUnit,
+    assetNumber: input.assetNumber.trim(),
+    pillar: input.pillar.trim(),
     typeMachine: { connect: { id: input.typeMachineId } },
     sector: { connect: { id: input.sectorId } },
   }
   if (input.userId !== undefined && input.userId !== null && input.userId !== '') {
     data.user = { connect: { id: input.userId } }
+  }
+  if (
+    input.machineStreetId !== undefined &&
+    input.machineStreetId !== null &&
+    input.machineStreetId !== ''
+  ) {
+    data.machineStreet = { connect: { id: input.machineStreetId } }
   }
 
   return machineRepository.create(data)
@@ -115,6 +196,7 @@ export async function createMachine(input: CreateMachineInput) {
 export async function listMachines(options?: {
   sectorId?: string
   plantUnit?: PlantMapUnit
+  machineStreetId?: string | null
 }) {
   const rows = await machineRepository.findManyForList(options)
   return rows.map(({ _count, ...rest }) => ({
@@ -147,7 +229,33 @@ export async function updateMachine(id: string, input: UpdateMachineInput) {
     await requireUserExistsIfSet(input.userId)
   }
 
+  const effectiveSectorId = input.sectorId ?? before.sectorId
+  const nextStreetId =
+    input.machineStreetId !== undefined
+      ? input.machineStreetId === null || input.machineStreetId === ''
+        ? null
+        : input.machineStreetId
+      : before.machineStreetId
+
+  if (nextStreetId) {
+    await requireMachineStreetForSector(nextStreetId, effectiveSectorId)
+  }
+
   const data = buildMachineUpdateData(input)
+  // Troca de setor com rua de outro setor: desvincula automaticamente.
+  if (
+    input.sectorId !== undefined &&
+    input.machineStreetId === undefined &&
+    before.machineStreetId
+  ) {
+    const street = await machineStreetRepository.findUniqueById(
+      before.machineStreetId,
+    )
+    if (street && street.sectorId !== effectiveSectorId) {
+      data.machineStreet = { disconnect: true }
+    }
+  }
+
   if (Object.keys(data).length === 0) {
     return before
   }
@@ -163,6 +271,21 @@ export async function updateMachine(id: string, input: UpdateMachineInput) {
         affectedUserId: nextOperatorId ?? prevOperatorId,
       })
     }
+  }
+  if (
+    input.productionStatus !== undefined &&
+    before.productionStatus !== updated.productionStatus
+  ) {
+    await syncDeliveryTransportReadyForMachine(
+      updated.id,
+      updated.productionStatus,
+    )
+    operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated({
+      machineId: updated.id,
+      sectorId: updated.sectorId,
+      productionStatus: updated.productionStatus,
+      operatorUserId: updated.userId ?? before.userId ?? null,
+    })
   }
   return updated
 }
