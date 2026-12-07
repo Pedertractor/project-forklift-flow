@@ -10,8 +10,9 @@ import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-mach
  * dos horários gravados nas tarefas. `null` = etapa sem cronômetro (evento
  * pontual, como «Aviso» ou «Entrega na máquina»).
  *
- * «Aguardando transporte» conta a partir de `transportReadyAt` (pallet pronto E
- * máquina em ABASTECER), não de `preparedAt`.
+ * A virada entre montagem/preparo e «Aguardando transporte» é `transportReadyAt`
+ * (pallet pronto E máquina em ABASTECER), não `preparedAt`: se a máquina ainda está
+ * em TRABALHANDO, o tempo continua contando na montagem.
  */
 function span(start: string | null | undefined, end: string | null | undefined): StepTiming {
   return { start: start ?? null, end: end ?? null };
@@ -20,7 +21,7 @@ function span(start: string | null | undefined, end: string | null | undefined):
 /** Preparo no recebimento → Aguardando transporte → A caminho → Entrega. */
 export function deliveryFlowStepTimings(task: DeliveryTaskListItem): StepTiming[] {
   return [
-    span(task.supplyAcceptedAt ?? task.createdAt, task.preparedAt),
+    span(task.supplyAcceptedAt ?? task.createdAt, task.transportReadyAt),
     span(task.transportReadyAt, task.assignedAt),
     span(task.assignedAt, task.completedAt),
     null,
@@ -41,12 +42,11 @@ export function supplyOnlyFlowStepTimings(
   supply: OperatorMachineSupplyRequestListItem,
   delivery: DeliveryTaskListItem | null,
 ): StepTiming[] {
-  const preparedAt = delivery?.preparedAt ?? supply.deliveryTask?.preparedAt ?? null;
   const readyAt =
     delivery?.transportReadyAt ?? supply.deliveryTask?.transportReadyAt ?? null;
   return [
     null,
-    span(supply.createdAt, preparedAt),
+    span(supply.createdAt, readyAt),
     span(readyAt, delivery?.assignedAt),
     span(delivery?.assignedAt, delivery?.completedAt),
     null,
@@ -59,7 +59,6 @@ export function pickupWithReplenishmentFlowStepTimings(
   delivery: DeliveryTaskListItem | null,
   pickup: PickupTaskListItem,
 ): StepTiming[] {
-  const preparedAt = delivery?.preparedAt ?? supply?.deliveryTask?.preparedAt ?? null;
   const readyAt =
     delivery?.transportReadyAt ?? supply?.deliveryTask?.transportReadyAt ?? null;
   const supplyStart = supply?.createdAt ?? pickup.createdAt;
@@ -67,7 +66,7 @@ export function pickupWithReplenishmentFlowStepTimings(
     delivery?.supplyAcceptedAt ?? delivery?.createdAt ?? supply?.fulfilledAt ?? null;
   return [
     span(supplyStart, prepareStart),
-    span(prepareStart, preparedAt),
+    span(prepareStart, readyAt),
     span(readyAt, delivery?.assignedAt),
     span(delivery?.assignedAt, delivery?.completedAt),
     null,
