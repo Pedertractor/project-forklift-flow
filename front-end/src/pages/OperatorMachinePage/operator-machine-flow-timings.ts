@@ -53,7 +53,10 @@ export function supplyOnlyFlowStepTimings(
   ];
 }
 
-/** Abastecimento → Preparo → Aguardando → A caminho → Entrega → Aguard. retirada → Retirada → Expedição. */
+/**
+ * Abastecimento (montagem/preparo até a máquina em ABASTECER) → Aguardando →
+ * A caminho → Entrega → Aguard. retirada → Retirada → Expedição.
+ */
 export function pickupWithReplenishmentFlowStepTimings(
   supply: OperatorMachineSupplyRequestListItem | null,
   delivery: DeliveryTaskListItem | null,
@@ -61,12 +64,8 @@ export function pickupWithReplenishmentFlowStepTimings(
 ): StepTiming[] {
   const readyAt =
     delivery?.transportReadyAt ?? supply?.deliveryTask?.transportReadyAt ?? null;
-  const supplyStart = supply?.createdAt ?? pickup.createdAt;
-  const prepareStart =
-    delivery?.supplyAcceptedAt ?? delivery?.createdAt ?? supply?.fulfilledAt ?? null;
   return [
-    span(supplyStart, prepareStart),
-    span(prepareStart, readyAt),
+    span(supply?.createdAt ?? pickup.createdAt, readyAt),
     span(readyAt, delivery?.assignedAt),
     span(delivery?.assignedAt, delivery?.completedAt),
     null,
