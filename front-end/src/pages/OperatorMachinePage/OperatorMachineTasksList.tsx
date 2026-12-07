@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Forklift, Package } from 'lucide-react';
 import { HorizontalActivityStepper } from '@/components/activity/HorizontalActivityStepper';
+import {
+  deliveryFlowStepTimings,
+  pickupFlowStepTimings,
+  pickupWithReplenishmentFlowStepTimings,
+  supplyOnlyFlowStepTimings,
+} from './operator-machine-flow-timings';
 import { Button } from '@/components/ui/brand-button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -180,6 +186,8 @@ export interface OperatorMachineTasksListProps {
   compact?: boolean;
   /** Aparência para fundo escuro. */
   dark?: boolean;
+  /** Mini cronômetro em cada etapa da linha do tempo (monitor TV). */
+  showStepTimers?: boolean;
   /**
    * Linhas já calculadas (bypassa `buildOperatorMachineTaskRows` interno).
    *
@@ -207,6 +215,7 @@ export function OperatorMachineTasksList({
   className,
   compact = false,
   dark = false,
+  showStepTimers = false,
   rows: rowsOverride,
 }: OperatorMachineTasksListProps) {
   const rows =
@@ -253,6 +262,7 @@ export function OperatorMachineTasksList({
           showMachineName={showMachineName}
           compact={compact}
           dark={dark}
+          showStepTimers={showStepTimers}
         />
       ))}
     </div>
@@ -260,6 +270,7 @@ export function OperatorMachineTasksList({
 }
 
 interface RequestFlowCardProps {
+  showStepTimers?: boolean;
   row: OperatorMachineTaskListRow;
   deliveryTasks: DeliveryTaskListItem[];
   pickupTasks: PickupTaskListItem[];
@@ -341,6 +352,7 @@ function RequestFlowCard({
   showMachineName = false,
   compact = false,
   dark = false,
+  showStepTimers = false,
 }: RequestFlowCardProps) {
   const deliveryTask =
     row.kind === 'DELIVERY' ? findDeliveryTask(deliveryTasks, row.id) : null;
@@ -512,6 +524,9 @@ function RequestFlowCard({
           dark={dark}
           steps={[...DELIVERY_FLOW_STEPS]}
           statuses={deliveryFlowStepStatusesFromTask(deliveryTask)}
+          stepTimings={
+            showStepTimers ? deliveryFlowStepTimings(deliveryTask) : undefined
+          }
           headline={
             compact
               ? undefined
@@ -538,6 +553,15 @@ function RequestFlowCard({
               replenishmentDelivery,
               pickupTask,
             )}
+            stepTimings={
+              showStepTimers
+                ? pickupWithReplenishmentFlowStepTimings(
+                    supplyRequest,
+                    replenishmentDelivery,
+                    pickupTask,
+                  )
+                : undefined
+            }
             headline={
               compact
                 ? undefined
@@ -554,6 +578,9 @@ function RequestFlowCard({
             dark={dark}
             steps={[...PICKUP_FLOW_STEPS]}
             statuses={pickupFlowStepStatusesFromTask(pickupTask)}
+            stepTimings={
+              showStepTimers ? pickupFlowStepTimings(pickupTask) : undefined
+            }
             headline={
               compact
                 ? undefined
@@ -575,6 +602,11 @@ function RequestFlowCard({
             supplyRequest,
             replenishmentDelivery,
           )}
+          stepTimings={
+            showStepTimers
+              ? supplyOnlyFlowStepTimings(supplyRequest, replenishmentDelivery)
+              : undefined
+          }
           headline={
             compact
               ? undefined

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { ForkliftCircleLoader } from '../forklift-loader/forklift-circle-loader';
 import { CheckIcon, InfoIcon } from 'lucide-react';
@@ -8,6 +9,9 @@ export interface FlowStepDefinition {
   key: string;
   title: string;
 }
+
+/** Início/fim de uma etapa para o mini cronômetro; `null` = sem cronômetro. */
+export type StepTiming = { start: string | null; end: string | null } | null;
 
 export interface HorizontalActivityStepperProps {
   steps: FlowStepDefinition[];
@@ -20,6 +24,8 @@ export interface HorizontalActivityStepperProps {
   compact?: boolean;
   /** Textos para fundo escuro. */
   dark?: boolean;
+  /** Mini cronômetro por etapa (mesma ordem de `steps`). */
+  stepTimings?: StepTiming[];
 }
 
 /** Alinha a barra com o círculo ativo: etapa 1/3 → 33%, 2/3 → 67%, concluído → 100%. */
@@ -64,6 +70,66 @@ export function stepShowsForkliftLoader(step: FlowStepDefinition): boolean {
   return (
     stepTitleShowsForkliftLoader(step.title) ||
     (FORKLIFT_LOADER_STEP_KEYS as readonly string[]).includes(step.key)
+  );
+}
+
+function formatStepDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+}
+
+/** Duração da etapa: ao vivo na etapa ativa, fixa nas concluídas. */
+function StepTimer({
+  timing,
+  status,
+  compact,
+  dark,
+}: {
+  timing: StepTiming;
+  status: FlowStepStatus;
+  compact: boolean;
+  dark: boolean;
+}) {
+  const live = status === 'active' && Boolean(timing?.start);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!live) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [live]);
+
+  if (!timing?.start || status === 'pending') return null;
+  const start = new Date(timing.start).getTime();
+  const end =
+    status === 'done'
+      ? timing.end
+        ? new Date(timing.end).getTime()
+        : NaN
+      : now;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+
+  return (
+    <span
+      className={cn(
+        'tabular-nums font-semibold leading-none',
+        compact ? 'text-[10px]' : 'text-[11px]',
+        live
+          ? dark
+            ? 'text-sky-300'
+            : 'text-brand'
+          : dark
+            ? 'text-zinc-500'
+            : 'text-zinc-400',
+      )}
+      title={live ? 'Tempo nesta etapa' : 'Duração da etapa'}
+    >
+      {formatStepDuration(end - start)}
+    </span>
   );
 }
 
@@ -198,6 +264,7 @@ export function HorizontalActivityStepper({
   className,
   compact = false,
   dark = false,
+  stepTimings,
 }: HorizontalActivityStepperProps) {
   if (steps.length !== statuses.length) {
     return null;
@@ -314,6 +381,19 @@ export function HorizontalActivityStepper({
                 >
                   {step.title}
                 </p>
+                {stepTimings ? (
+                  <div
+                    className="flex min-h-3 justify-center justify-self-center"
+                    style={{ gridColumn: circleColumn, gridRow: 3 }}
+                  >
+                    <StepTimer
+                      timing={stepTimings[index] ?? null}
+                      status={status}
+                      compact={compact}
+                      dark={dark}
+                    />
+                  </div>
+                ) : null}
               </li>
             );
           })}
