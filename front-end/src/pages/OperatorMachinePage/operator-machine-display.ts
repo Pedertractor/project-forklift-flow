@@ -30,6 +30,9 @@ export function machineDeliveryStatusLabel(task: DeliveryTaskListItem): string {
   }
   if (!task.acceptedBySupply) return 'Aguardando registro do abastecimento';
   if (!task.preparedAt) return 'Aguardando preparo no recebimento';
+  if (!task.transportReadyAt) {
+    return 'Pallet pronto — aguardando a máquina passar para Abastecer';
+  }
   return 'Aguardando transporte (pallet pronto)';
 }
 

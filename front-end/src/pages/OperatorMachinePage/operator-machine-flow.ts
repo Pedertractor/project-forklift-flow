@@ -72,6 +72,22 @@ export function deliveryTaskDrivingMachineUi(
   )[0];
 }
 
+/**
+ * Pallet pronto no recebimento, mas a máquina de destino ainda está em
+ * TRABALHANDO: o transporte não pode acatar. «Aguardando transporte» só começa
+ * em `transportReadyAt` (máquina passou para ABASTECER).
+ */
+export function isPreparedAwaitingMachineRelease(
+  task: { status: string; preparedAt: string | null; transportReadyAt?: string | null } | null | undefined,
+): boolean {
+  return Boolean(
+    task && task.status === 'CREATED' && task.preparedAt && !task.transportReadyAt,
+  );
+}
+
+export const AWAITING_MACHINE_RELEASE_HEADLINE =
+  'Pallet pronto no recebimento — aguardando a máquina passar para «Abastecer».';
+
 /** Entrega aceita pelo abastecimento, pallet pronto no recebimento, aguardando transporte. */
 export function hasPalletAtReceiving(
   deliveryTasks: DeliveryTaskListItem[],
@@ -290,6 +306,9 @@ export function deliveryFlowStepStatusesFromTask(
   if (task.status === 'ASSIGNED' || task.status === 'IN_PROGRESS') {
     return ['done', 'done', 'active', 'pending'];
   }
+  if (isPreparedAwaitingMachineRelease(task)) {
+    return ['done', 'pending', 'pending', 'pending'];
+  }
   if (task.preparedAt) return ['done', 'active', 'pending', 'pending'];
   if (task.acceptedBySupply) return ['active', 'pending', 'pending', 'pending'];
   return pending4;
@@ -302,6 +321,9 @@ export function deliveryFlowHeadline(
   if (!task) return 'Acompanhe a entrega do prisma à máquina.';
   if (!task.acceptedBySupply || phase === 'SUPPLY') {
     return 'Aguardando o abastecimento registrar e preparar o pallet.';
+  }
+  if (isPreparedAwaitingMachineRelease(task)) {
+    return AWAITING_MACHINE_RELEASE_HEADLINE;
   }
   if (task.preparedAt && task.status === 'CREATED') {
     return 'Pallet pronto — aguardando o transporte buscar no recebimento.';
@@ -441,6 +463,9 @@ function replenishmentDeliveryPhaseStatuses(
   if (delivery.status === 'ASSIGNED' || delivery.status === 'IN_PROGRESS') {
     return ['done', 'done', 'done', 'active', 'pending'];
   }
+  if (isPreparedAwaitingMachineRelease(delivery)) {
+    return ['done', 'done', 'pending', 'pending', 'pending'];
+  }
   if (delivery.preparedAt && delivery.status === 'CREATED') {
     return ['done', 'done', 'active', 'pending', 'pending'];
   }
@@ -522,8 +547,13 @@ export function pickupWithReplenishmentFlowStepStatuses(
   pickup: PickupTaskListItem,
 ): FlowStepStatus[] {
   const active = replenishmentPickupActiveStep(openSupply, delivery, pickup);
+  const awaitingMachine =
+    active === 3 &&
+    isPreparedAwaitingMachineRelease(delivery ?? openSupply?.deliveryTask);
   return PICKUP_WITH_REPLENISHMENT_FLOW_STEPS.map((_, index) => {
     const step = index + 1;
+    // Pallet pronto mas máquina em TRABALHANDO: nenhuma etapa ativa ainda.
+    if (awaitingMachine) return step < 3 ? 'done' : 'pending';
     if (step < active) return 'done';
     if (step === active) return 'active';
     return 'pending';
@@ -544,6 +574,9 @@ export function pickupWithReplenishmentFlowHeadline(
   if (activeIdx < 0) {
     if (statuses.every((s) => s === 'done')) {
       return 'Pallet entregue na expedição.';
+    }
+    if (statuses[1] === 'done' && statuses[2] === 'pending') {
+      return AWAITING_MACHINE_RELEASE_HEADLINE;
     }
     return 'Acompanhe o fluxo de retirada com reposição do prisma.';
   }
@@ -653,6 +686,9 @@ export function supplyOnlyFlowHeadline(
   if (!delivery.preparedAt) {
     return 'O abastecimento registrou a entrega — pallet em preparo no recebimento.';
   }
+  if (isPreparedAwaitingMachineRelease(delivery)) {
+    return AWAITING_MACHINE_RELEASE_HEADLINE;
+  }
   return 'Pallet pronto — aguardando o transporte buscar no recebimento.';
 }
 
@@ -681,6 +717,9 @@ export function nextPalletFlowHeadline(
   }
   if (!delivery.preparedAt) {
     return 'Próximo prisma em preparo no recebimento.';
+  }
+  if (isPreparedAwaitingMachineRelease(delivery)) {
+    return 'Próximo prisma pronto — aguardando a máquina passar para «Abastecer».';
   }
   return 'Próximo prisma pronto — aguardando o transporte.';
 }

@@ -6,6 +6,7 @@ import {
   RoleUser,
   TypeMovimentPallet,
 } from "../generated/prisma/enums.js";
+import { syncDeliveryTransportReadyForMachine } from "../utils/delivery-transport-ready.js";
 import {
   DeliveryTaskNotFoundError,
   MovimentPalletDeliverTaskAcceptError,
@@ -1080,6 +1081,10 @@ export async function completeDeliverTaskToMachine(
       const machineAfter = await machineRepository.update(updated.machine.id, {
         productionStatus: MachineProductionStatus.TRABALHANDO,
       });
+      await syncDeliveryTransportReadyForMachine(
+        machineAfter.id,
+        machineAfter.productionStatus,
+      );
       operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated({
         machineId: machineAfter.id,
         sectorId: machineAfter.sectorId,

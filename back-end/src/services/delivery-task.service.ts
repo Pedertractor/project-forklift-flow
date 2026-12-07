@@ -1,4 +1,6 @@
 import type { Prisma } from '../generated/prisma/client.js'
+import { transportReadyAtForPrepared } from '../utils/delivery-transport-ready.js'
+import { operatorMovimentPalletWsConnectedUserIds } from '../ws/operator-moviment-pallet-ws.hub.js'
 import {
   IsOperating,
   MachineTaskStatus,
@@ -62,6 +64,9 @@ export async function createDeliveryTask(input: CreateDeliveryTaskInput) {
     acceptedBySupply: true,
     supplyAcceptedAt: now,
     preparedAt: markReady ? now : null,
+    transportReadyAt: markReady
+      ? transportReadyAtForPrepared(machine.productionStatus, now)
+      : null,
     requestedBy: { connect: { id: input.requestedById } },
     machine: { connect: { id: input.machineId } },
   }
@@ -234,6 +239,9 @@ export async function markDeliveryTaskPrepared(taskId: string) {
   const updated = await deliveryTaskRepository.update(taskId, {
     preparedAt: now,
     statusSince: now,
+    transportReadyAt: current.machine
+      ? transportReadyAtForPrepared(current.machine.productionStatus, now)
+      : null,
   })
 
   const refreshed = await deliveryTaskRepository.findById(taskId)
@@ -305,9 +313,12 @@ async function countIncompleteAssignedTasksForOperator(
 export async function listSectorTransportOperators(filters?: {
   sectorId?: string
 }) {
-  const operators = filters?.sectorId
+  const allOperators = filters?.sectorId
     ? await userRepository.findManyOperatingTransportInSector(filters.sectorId)
     : await userRepository.findManyOperatingTransport()
+  // `isOperating` fica "preso" no banco: só lista quem está conectado agora.
+  const connectedUserIds = new Set(operatorMovimentPalletWsConnectedUserIds())
+  const operators = allOperators.filter((user) => connectedUserIds.has(user.id))
 
   return Promise.all(
     operators.map(async (user) => {

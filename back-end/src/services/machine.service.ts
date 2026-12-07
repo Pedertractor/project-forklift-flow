@@ -1,4 +1,5 @@
 import type { PlantMapUnit, Prisma } from '../generated/prisma/client.js'
+import { syncDeliveryTransportReadyForMachine } from '../utils/delivery-transport-ready.js'
 import { MachineProductionStatus } from '../generated/prisma/enums.js'
 import {
   AssignMachineUserError,
@@ -275,6 +276,10 @@ export async function updateMachine(id: string, input: UpdateMachineInput) {
     input.productionStatus !== undefined &&
     before.productionStatus !== updated.productionStatus
   ) {
+    await syncDeliveryTransportReadyForMachine(
+      updated.id,
+      updated.productionStatus,
+    )
     operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated({
       machineId: updated.id,
       sectorId: updated.sectorId,
