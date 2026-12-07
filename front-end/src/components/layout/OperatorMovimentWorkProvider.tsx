@@ -43,7 +43,9 @@ import { toast } from '@/lib/toast';
 import {
   fetchOperatorMyMovimentPallet,
   fetchOperatorMyTasks,
+  fetchOperatorTripSuggestions,
 } from '@/services/operator-moviment-pallet-api';
+import { useLoopingAlertSound } from '@/hooks/useLoopingAlertSound';
 import { fetchOperatorMyMachine } from '@/services/operator-machine-api';
 import {
   applyMachineOperatorWsEvent,
@@ -217,6 +219,36 @@ export function OperatorMovimentWorkProvider({
     () =>
       countOpenMovimentTasksForOperator(myTasksQuery.data ?? [], user?.id),
     [myTasksQuery.data, user?.id],
+  );
+
+  /** Operador livre (sem tarefa em aberto) com modo de operação definido. */
+  const isFreeMovimentOperator =
+    realtimeEnabled &&
+    isMovimentOperator &&
+    Boolean(operatingMode) &&
+    myTasksQuery.isSuccess &&
+    incompleteTaskCount === 0;
+
+  // Mesma chave da fila: o WS já invalida quando chega solicitação nova.
+  const tripSuggestionsQuery = useQuery({
+    queryKey: [...OPERATOR_TRIP_SUGGESTIONS_QUERY_KEY],
+    queryFn: fetchOperatorTripSuggestions,
+    enabled: isFreeMovimentOperator,
+    staleTime: 0,
+    refetchInterval: isFreeMovimentOperator ? 30_000 : false,
+  });
+
+  const acceptableRequestCount = isFreeMovimentOperator
+    ? (tripSuggestionsQuery.data?.suggestions.length ?? 0) +
+      (tripSuggestionsQuery.data?.standalonePickupTasks.length ?? 0) +
+      (tripSuggestionsQuery.data?.standaloneDeliverTasks.length ?? 0)
+    : 0;
+
+  // Som de nova solicitação repetindo até o operador aceitar uma atividade
+  // (ou até a fila esvaziar, ex.: outro operador aceitou).
+  useLoopingAlertSound(
+    '/fork-nova-solicitacao.mp3',
+    acceptableRequestCount > 0,
   );
 
   const refreshRealtimeData = useCallback(async () => {
