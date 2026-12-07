@@ -4,6 +4,7 @@ import { SimpleModal } from '@/components/crud/SimpleModal';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MachineOperationSelectGrid } from '@/components/machines/MachineOperationSelectGrid';
+import { CubeValueSvg } from '@/components/operator-moviment/cube-value-svg';
 import { cn } from '@/lib/utils';
 import type { MachineListItem } from '@/types/machine.types';
 import type { MachineToolingListItem } from '@/types/operator-machine.types';
@@ -512,47 +513,57 @@ export function ReplenishmentCreateWizardModal({
       ) : null}
 
       {step === 3 ? (
-        <div className="space-y-3">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Box className="size-4 text-blue-500" />
-              <Label htmlFor="rr-wizard-cube">Código do prisma / pallet</Label>
-            </div>
-            <div
-              className={cn(
-                'flex h-[var(--control-height,2.5rem)] overflow-hidden rounded-xl border-2 border-zinc-200 bg-white transition-colors',
-                'focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand/35',
-                busy && 'opacity-50',
-              )}
-            >
-              <span
-                className="flex shrink-0 items-center border-r border-zinc-200 bg-zinc-50 px-4 font-mono text-base font-semibold text-zinc-700"
-                aria-hidden
+        <div className="flex items-center gap-4">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Box className="size-4 text-blue-500" />
+                <Label htmlFor="rr-wizard-cube">Código do prisma / pallet</Label>
+              </div>
+              <div
+                className={cn(
+                  'flex h-[var(--control-height,2.5rem)] overflow-hidden rounded-xl border-2 border-zinc-200 bg-white transition-colors',
+                  'focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand/35',
+                  busy && 'opacity-50',
+                )}
               >
-                {PRISMA_CODE_PREFIX}
-              </span>
-              <Input
-                id="rr-wizard-cube"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={prismaCodeNumberPart(movementCube)}
-                onChange={(e) =>
-                  setMovementCube(prismaCodeFromNumberPart(e.target.value))
-                }
-                placeholder="20"
-                autoFocus
-                disabled={busy}
-                aria-label="Número do prisma"
-                className="h-full rounded-none border-0 font-mono text-base shadow-none focus-visible:ring-0"
-              />
+                <span
+                  className="flex shrink-0 items-center border-r border-zinc-200 bg-zinc-50 px-4 font-mono text-base font-semibold text-zinc-700"
+                  aria-hidden
+                >
+                  {PRISMA_CODE_PREFIX}
+                </span>
+                <Input
+                  id="rr-wizard-cube"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={prismaCodeNumberPart(movementCube)}
+                  onChange={(e) =>
+                    setMovementCube(prismaCodeFromNumberPart(e.target.value))
+                  }
+                  placeholder="20"
+                  autoFocus
+                  disabled={busy}
+                  aria-label="Número do prisma"
+                  className="h-full rounded-none border-0 font-mono text-base shadow-none focus-visible:ring-0"
+                />
+              </div>
             </div>
+            <p className="text-xs text-zinc-500">
+              Informe apenas o número; o código será salvo como{' '}
+              {PRISMA_CODE_PREFIX}
+              seguido do valor (ex.: {PRISMA_CODE_PREFIX}20).
+            </p>
           </div>
-          <p className="text-xs text-zinc-500">
-            Informe apenas o número; o código será salvo como{' '}
-            {PRISMA_CODE_PREFIX}
-            seguido do valor (ex.: {PRISMA_CODE_PREFIX}20).
-          </p>
+          {/* Prévia ao vivo: o número digitado aparece no cubo. */}
+          <CubeValueSvg
+            value={movementCube || PRISMA_CODE_PREFIX}
+            className={cn(
+              'h-auto w-20 transition-opacity sm:w-24',
+              !movementCube && 'opacity-60',
+            )}
+          />
         </div>
       ) : null}
 
