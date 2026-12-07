@@ -15,6 +15,7 @@ export type OperatorMovimentWsEventType =
   | 'machine_production_status_updated'
   | 'machine_tooling_updated'
   | 'operator_supply_request_created'
+  | 'transport_presence_updated'
   /** Legado — mantido para compatibilidade */
   | 'replenishment_request_created'
   | 'replenishment_queue_updated'

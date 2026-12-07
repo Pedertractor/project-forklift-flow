@@ -2,6 +2,7 @@ export const API_ENDPOINTS = {
   AUTH: {
     LOGIN: '/auth/login',
     ME: '/auth/me',
+    LOGOUT: '/auth/logout',
     PASSWORD: '/auth/password',
   },
   USERS: {

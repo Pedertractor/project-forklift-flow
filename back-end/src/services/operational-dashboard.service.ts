@@ -21,6 +21,7 @@ import {
 } from "../utils/operational-timezone.js";
 import { getOperatorMovimentPalletActiveFlow } from "./operator-moviment-pallet.service.js";
 import { buildMachineScopeFilter } from "./operational-dashboard-sector.js";
+import { operatorMovimentPalletWsConnectedUserIds } from "../ws/operator-moviment-pallet-ws.hub.js";
 import type { AppJwtPayload } from "../types/auth.types.js";
 
 export interface OperationalDashboardWaitMetrics {
@@ -639,13 +640,13 @@ export async function getOperatorCurrentTrajectoryForDashboard(
     throw new UserNotFoundError("Operador nao encontrado.");
   }
 
-  if (actor.role === RoleUser.LEADER) {
+  if (actor.role === RoleUser.LEADER || actor.role === RoleUser.SUPPLY_OPERATOR) {
     const leader = await userRepository.findUniqueByIdWithSector(actor.sub);
     if (!leader?.sectorId) {
-      throw new AuthError("Lider sem setor vinculado.");
+      throw new AuthError("Usuario sem setor vinculado.");
     }
     if (operator.sectorId !== leader.sectorId) {
-      throw new AuthError("Operador fora do setor do lider.");
+      throw new AuthError("Operador fora do setor do usuario.");
     }
   }
 
@@ -692,6 +693,7 @@ export async function getOperationalTvMonitorSnapshot(options?: {
       : null;
   const machineFilter = buildMachineScopeFilter({ sectorId });
   const sectorUserFilter = sectorId ? { sectorId } : {};
+  const connectedUserIds = operatorMovimentPalletWsConnectedUserIds();
 
   const [
     deliveryTasks,
@@ -889,11 +891,13 @@ export async function getOperationalTvMonitorSnapshot(options?: {
         ...machineFilter,
       },
     }),
-    // Frota: só `PALLET_TRANSPORTER` com modo ativo (ADMIN/LEADER não operam).
+    // Frota: só `PALLET_TRANSPORTER` com modo ativo (ADMIN/LEADER não operam)
+    // e com WebSocket conectado agora (isOperating sozinho fica "preso" no banco).
     prisma.user.count({
       where: {
         isOperating: IsOperating.FORKLIFT,
         role: RoleUser.PALLET_TRANSPORTER,
+        id: { in: connectedUserIds },
         ...sectorUserFilter,
       },
     }),
@@ -901,6 +905,7 @@ export async function getOperationalTvMonitorSnapshot(options?: {
       where: {
         isOperating: IsOperating.PALLET_TRUCK,
         role: RoleUser.PALLET_TRANSPORTER,
+        id: { in: connectedUserIds },
         ...sectorUserFilter,
       },
     }),

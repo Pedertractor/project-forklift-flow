@@ -7,6 +7,7 @@ import {
   updateOwnPassword,
 } from '../services/auth.service.js'
 import type { AppJwtPayload } from '../types/auth.types.js'
+import { operatorMovimentPalletWsDisconnectUser } from '../ws/operator-moviment-pallet-ws.hub.js'
 import { isUnit } from '../utils/unit-role.js'
 
 function publicAuthUser(u: {
@@ -142,4 +143,11 @@ export const postPassword: RouteHandlerMethod = async (request, reply) => {
     }
     throw error
   }
+}
+
+/** Logout: encerra os WebSockets do usuário para ele sair da disponibilidade na hora. */
+export const postLogout: RouteHandlerMethod = async (request, reply) => {
+  const actor = request.user as AppJwtPayload
+  operatorMovimentPalletWsDisconnectUser(actor.sub)
+  return reply.status(204).send()
 }

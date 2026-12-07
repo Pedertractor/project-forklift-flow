@@ -22,7 +22,10 @@ type WsPayload = Record<string, unknown> & {
   affectedUserId?: string | null
 }
 
-type WsClient = OperatorMovimentPalletWsClientContext & { socket: WebSocket }
+type WsClient = OperatorMovimentPalletWsClientContext & {
+  socket: WebSocket
+  alive: boolean
+}
 
 const clients = new Set<WsClient>()
 
@@ -38,6 +41,8 @@ const SECTOR_QUEUE_EVENT_TYPES = new Set([
 ])
 
 const SUPPLY_REPLENISHMENT_EVENT_TYPES = new Set([
+  'transport_presence_updated',
+  'pickup_task_updated',
   'operator_supply_request_created',
   'delivery_task_created',
   'delivery_task_updated',
@@ -219,15 +224,84 @@ function broadcast(payload: WsPayload): void {
   }
 }
 
+function isUserConnected(userId: string): boolean {
+  for (const client of clients) {
+    if (client.userId === userId && client.socket.readyState === WS_OPEN) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Operador de transporte entrou/saiu: atualiza a lista de equipamentos do abastecimento. */
+function notifyTransportPresence(entry: WsClient): void {
+  if (!MOVIMENT_OPERATOR_ROLES.has(entry.role) || !entry.sectorId) return
+  broadcast({ type: 'transport_presence_updated', sectorId: entry.sectorId })
+}
+
+const HEARTBEAT_MS = 20_000
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+
+/** Ping periódico: derruba conexões mortas (app fechado/rede caída sem close frame). */
+function startHeartbeat(): void {
+  if (heartbeatTimer) return
+  heartbeatTimer = setInterval(() => {
+    for (const client of [...clients]) {
+      if (!client.alive) {
+        client.socket.terminate()
+        continue
+      }
+      client.alive = false
+      try {
+        client.socket.ping()
+      } catch {
+        client.socket.terminate()
+      }
+    }
+  }, HEARTBEAT_MS)
+  heartbeatTimer.unref?.()
+}
+
+/** Logout explícito: encerra todas as conexões do usuário (outras abas/dispositivos). */
+export function operatorMovimentPalletWsDisconnectUser(userId: string): void {
+  for (const client of [...clients]) {
+    if (client.userId !== userId) continue
+    client.socket.terminate()
+    if (clients.delete(client) && !isUserConnected(userId)) {
+      notifyTransportPresence(client)
+    }
+  }
+}
+
+/** IDs dos usuários com ao menos um WebSocket aberto agora (presença online). */
+export function operatorMovimentPalletWsConnectedUserIds(): string[] {
+  const ids = new Set<string>()
+  for (const client of clients) {
+    if (client.socket.readyState === WS_OPEN) ids.add(client.userId)
+  }
+  return [...ids]
+}
+
 export function operatorMovimentPalletWsRegisterClient(
   socket: WebSocket,
   context: OperatorMovimentPalletWsClientContext,
 ): void {
-  const entry: WsClient = { socket, ...context }
+  const entry: WsClient = { socket, alive: true, ...context }
+  const wasOnline = isUserConnected(context.userId)
   clients.add(entry)
-  socket.on('close', () => {
-    clients.delete(entry)
+  startHeartbeat()
+  if (!wasOnline) notifyTransportPresence(entry)
+  socket.on('pong', () => {
+    entry.alive = true
   })
+  const onGone = () => {
+    if (!clients.delete(entry)) return
+    if (!isUserConnected(context.userId)) notifyTransportPresence(entry)
+  }
+  socket.on('close', onGone)
+  socket.on('error', onGone)
+  // Fechou antes do registro (handler async): não deixa o cliente "fantasma".
+  if (socket.readyState !== WS_OPEN) onGone()
 }
 
 export function operatorMovimentPalletWsBroadcastDeliveryTaskCreated(
