@@ -622,6 +622,7 @@ function FlowStepColumn({
   fillHeight = false,
   stepCount = 3,
   activityTypography = 'default',
+  blinkBadge = false,
 }: {
   step: DeliverFlowStepConfig;
   gridColumn?: number;
@@ -630,6 +631,7 @@ function FlowStepColumn({
   fillHeight?: boolean;
   stepCount?: number;
   activityTypography?: ActivityTypography;
+  blinkBadge?: boolean;
 }) {
   const micro = size === 'micro';
   const landscape = micro && fillHeight;
@@ -655,6 +657,7 @@ function FlowStepColumn({
         <span
           className={cn(
             'bg-zinc-900 font-bold text-white',
+            blinkBadge && 'step-badge-blink',
             !landscape &&
               'flex shrink-0 items-center justify-center rounded-full',
             !landscape &&
@@ -716,10 +719,12 @@ function FlowStepVerticalRow({
   step,
   isLast,
   activityTypography = 'default',
+  blinkBadge = false,
 }: {
   step: DeliverFlowStepConfig;
   isLast: boolean;
   activityTypography?: ActivityTypography;
+  blinkBadge?: boolean;
 }) {
   const large = activityTypography === 'large';
 
@@ -729,6 +734,7 @@ function FlowStepVerticalRow({
         <span
           className={cn(
             'flex shrink-0 items-center justify-center rounded-full bg-zinc-900 font-bold text-white',
+            blinkBadge && 'step-badge-blink',
             large ? 'size-9 text-base' : 'size-8 text-sm',
           )}
           aria-label={`Etapa ${step.stepNumber}`}
@@ -764,9 +770,11 @@ function FlowStepVerticalRow({
 function DeliverThreeStepFlowVertical({
   steps,
   activityTypography = 'default',
+  blinkStepBadges = false,
 }: {
   steps: DeliverFlowStepConfig[];
   activityTypography?: ActivityTypography;
+  blinkStepBadges?: boolean;
 }) {
   return (
     <ol className="m-0 list-none space-y-0 p-0">
@@ -776,6 +784,7 @@ function DeliverThreeStepFlowVertical({
             step={step}
             isLast={index === steps.length - 1}
             activityTypography={activityTypography}
+            blinkBadge={blinkStepBadges}
           />
         </li>
       ))}
@@ -788,11 +797,13 @@ function DeliverThreeStepFlowHorizontal({
   size = 'default',
   fillHeight = false,
   activityTypography = 'default',
+  blinkStepBadges = false,
 }: {
   steps: DeliverFlowStepConfig[];
   size?: FlowStepSize;
   fillHeight?: boolean;
   activityTypography?: ActivityTypography;
+  blinkStepBadges?: boolean;
 }) {
   const micro = size === 'micro';
   const gridColumns = buildFlowGridColumns(steps.length, micro, fillHeight);
@@ -832,6 +843,7 @@ function DeliverThreeStepFlowHorizontal({
                 fillHeight={fillHeight}
                 stepCount={steps.length}
                 activityTypography={activityTypography}
+                blinkBadge={blinkStepBadges}
               />
             </Fragment>
           );
@@ -845,12 +857,15 @@ export function DeliverThreeStepFlow({
   steps,
   landscapeFillHeight = true,
   activityTypography = 'default',
+  blinkStepBadges = false,
 }: {
   steps: DeliverFlowStepConfig[];
   /** Em paisagem no mobile: `true` preenche a área disponível (tela com um card); `false` mantém altura compacta (listas). */
   landscapeFillHeight?: boolean;
   /** Tipografia maior nas etapas (ex.: tela "Conclua a tarefa"). */
   activityTypography?: ActivityTypography;
+  /** Círculos dos números piscando devagar (transporte executando a atividade). */
+  blinkStepBadges?: boolean;
 }) {
   return (
     <>
@@ -858,6 +873,7 @@ export function DeliverThreeStepFlow({
         <DeliverThreeStepFlowVertical
           steps={steps}
           activityTypography={activityTypography}
+          blinkStepBadges={blinkStepBadges}
         />
       </div>
       <div
@@ -872,10 +888,14 @@ export function DeliverThreeStepFlow({
           size={landscapeFillHeight ? 'micro' : 'compact'}
           fillHeight={landscapeFillHeight}
           activityTypography={activityTypography}
+          blinkStepBadges={blinkStepBadges}
         />
       </div>
       <div className="hidden phone-landscape:hidden md:block">
-        <DeliverThreeStepFlowHorizontal steps={steps} />
+        <DeliverThreeStepFlowHorizontal
+          steps={steps}
+          blinkStepBadges={blinkStepBadges}
+        />
       </div>
     </>
   );

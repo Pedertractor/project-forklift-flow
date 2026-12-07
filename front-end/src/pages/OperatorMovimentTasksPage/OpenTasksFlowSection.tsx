@@ -354,7 +354,11 @@ function OpenTaskRouteCard({
           </DeliverFlowActivitySubtitle>
         ) : null}
         <div className="w-full phone-landscape:flex phone-landscape:min-h-0 phone-landscape:flex-1">
-          <DeliverThreeStepFlow steps={steps} activityTypography="large" />
+          <DeliverThreeStepFlow
+            steps={steps}
+            activityTypography="large"
+            blinkStepBadges
+          />
         </div>
       </div>
 
