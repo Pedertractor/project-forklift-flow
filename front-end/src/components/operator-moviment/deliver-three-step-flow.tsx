@@ -2,9 +2,10 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import { routeFlowStepLucideIcon } from '@/components/operator-moviment/route-flow-icons';
 import type { RouteFlowStepId } from '@/components/operator-moviment/route-flow-icons';
 import { type RouteFlowDetailItem } from '@/components/operator-moviment/route-flow-step-details';
+import { CubeValueSvg } from '@/components/operator-moviment/cube-value-svg';
 import { cn } from '@/lib/utils';
 import { formatMachineMetaLine } from '@/utils/machine-display';
-import { AlertTriangle, Box, Road, Truck } from 'lucide-react';
+import { AlertTriangle, Road, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/brand-button';
 
 export function DeliverFlowCriticalBadge({
@@ -150,19 +151,10 @@ export function DeliverFlowMachineCubeHighlight({
                 -
               </span>
             ) : null}
-            <div className="inline-flex items-center gap-1 rounded-lg border border-brand/35 bg-brand/15 px-1.5 py-0.5 font-bold text-brand shadow-sm phone-landscape:px-1 md:gap-1.5 md:px-2 md:py-0.5">
-              <Box
-                strokeWidth={2.75}
-                className={cn(
-                  'shrink-0 text-brand',
-                  large
-                    ? 'size-3.5 phone-landscape:size-4 md:size-5 lg:size-6 xl:size-7'
-                    : 'size-3.5 phone-landscape:size-4 md:size-5 lg:size-6 xl:size-7',
-                )}
-                aria-hidden
-              />
-              <span className="tracking-widest">{cube}</span>
-            </div>
+            <CubeValueSvg
+              value={cube}
+              className="h-8 w-auto phone-landscape:h-7 md:h-9 lg:h-10 xl:h-11"
+            />
           </>
         ) : null}
       </div>
@@ -495,17 +487,6 @@ function landscapeCubeIconStyle(
   return { width: size, height: size };
 }
 
-function landscapeCubeTextStyle(
-  stepCount: number,
-  typography: ActivityTypography = 'default',
-): CSSProperties {
-  const m = landscapeFlowMetrics(stepCount, typography);
-  const maxRem = typography === 'large' ? 1.25 : 1;
-  return {
-    fontSize: cqClamp(0.6875, m.cubeTextCqh, m.cubeTextCqw, maxRem),
-  };
-}
-
 function FlowStepDotConnector({
   gridColumn,
   size = 'default',
@@ -696,38 +677,21 @@ function FlowStepColumn({
           {step.label}
         </p>
         {step.stepId === 'receiving' && cube ? (
-          <div className="flex items-center gap-0.5">
-            <Box
-              className={cn(
-                'text-brand',
-                !landscape && micro && !fillHeight && 'size-3',
-                !landscape && !micro && 'size-4 lg:size-5 xl:size-6',
-              )}
-              style={
-                landscape
-                  ? landscapeCubeIconStyle(stepCount, activityTypography)
-                  : undefined
-              }
-              aria-hidden
-            />
-            <span
-              className={cn(
-                'font-bold tracking-widest text-brand',
-                !landscape &&
-                  micro &&
-                  !fillHeight &&
-                  'text-xs phone-landscape:text-sm',
-                !landscape && !micro && 'text-xl lg:text-2xl xl:text-3xl',
-              )}
-              style={
-                landscape
-                  ? landscapeCubeTextStyle(stepCount, activityTypography)
-                  : undefined
-              }
-            >
-              {cube}
-            </span>
-          </div>
+          <CubeValueSvg
+            value={cube}
+            className={cn(
+              'h-auto',
+              !landscape && micro && !fillHeight && 'w-8 phone-landscape:w-9',
+              !landscape && !micro && 'w-11 lg:w-12 xl:w-14',
+            )}
+            style={
+              landscape
+                ? {
+                    width: `calc(${landscapeCubeIconStyle(stepCount, activityTypography).width} * 2.2)`,
+                  }
+                : undefined
+            }
+          />
         ) : null}
       </div>
     </div>
@@ -779,20 +743,10 @@ function FlowStepVerticalRow({
               {step.label}
             </p>
             {step.stepId === 'receiving' && cube ? (
-              <div className="mt-1 flex items-center gap-1">
-                <Box
-                  className={cn('text-brand', large ? 'size-5' : 'size-4')}
-                  aria-hidden
-                />
-                <span
-                  className={cn(
-                    'font-bold tracking-widest text-brand',
-                    large ? 'text-2xl' : 'text-xl',
-                  )}
-                >
-                  {cube}
-                </span>
-              </div>
+              <CubeValueSvg
+                value={cube}
+                className={cn('mt-1 h-auto', large ? 'w-12' : 'w-10')}
+              />
             ) : null}
           </div>
         </div>
