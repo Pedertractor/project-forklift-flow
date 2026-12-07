@@ -195,7 +195,7 @@ export function ReplenishmentRequestsPageView(
               className="h-10 w-full gap-2 border-zinc-200 sm:h-9 sm:w-auto"
             >
               <PanelRightOpen className="size-4 shrink-0" aria-hidden />
-              <span className="">Equipamentos</span>
+              <span className="">Disponibilidade de transporte</span>
               {apiReady &&
               (equipmentQueueTotal > 0 || equipmentReadyForQueueTotal > 0) ? (
                 <span className="inline-flex items-center gap-1 text-xs font-normal text-zinc-600">

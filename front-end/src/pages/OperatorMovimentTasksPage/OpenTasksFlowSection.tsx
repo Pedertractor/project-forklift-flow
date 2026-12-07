@@ -4,7 +4,7 @@ import {
   DeliverFlowActionFooter,
   DeliverFlowActivitySubtitle,
   DeliverFlowCard,
-  DeliverFlowMachineCubeHighlight,
+  DeliverFlowActivityKindLabel,
   DeliverThreeStepFlow,
   type DeliverFlowStepConfig,
 } from '@/components/operator-moviment/deliver-three-step-flow';
@@ -338,28 +338,23 @@ function OpenTaskRouteCard({
         {activitySubtitle ? (
           <DeliverFlowActivitySubtitle
             typography="large"
-            start={
-              <DeliverFlowMachineCubeHighlight
-                machineName={group.machineName}
-                assetNumber={group.machineAssetNumber}
-                pillar={group.machinePillar}
-                machineStreet={group.machineStreet}
-                cube={deliverOpen ? deliverCubeDisplay : undefined}
-                typography="large"
-              />
-            }
+            cube={deliverOpen ? deliverCubeDisplay : undefined}
+            machine={{
+              machineName: group.machineName,
+              assetNumber: group.machineAssetNumber,
+              pillar: group.machinePillar,
+              machineStreet: group.machineStreet,
+            }}
           >
-            <span className="font-semibold normal-case text-zinc-700">
+            <DeliverFlowActivityKindLabel
+              kind={deliverOpen ? 'deliver' : 'pickup'}
+            >
               {activitySubtitle}
-            </span>
+            </DeliverFlowActivityKindLabel>
           </DeliverFlowActivitySubtitle>
         ) : null}
         <div className="w-full phone-landscape:flex phone-landscape:min-h-0 phone-landscape:flex-1">
-          <DeliverThreeStepFlow
-            steps={steps}
-            cube={deliverCubeDisplay}
-            activityTypography="large"
-          />
+          <DeliverThreeStepFlow steps={steps} activityTypography="large" />
         </div>
       </div>
 
@@ -387,7 +382,10 @@ function OpenTaskRouteCard({
                       </>
                     ) : (
                       <>
-                        <Check className="size-5 shrink-0 lg:size-6 xl:size-7" aria-hidden />
+                        <Check
+                          className="size-5 shrink-0 lg:size-6 xl:size-7"
+                          aria-hidden
+                        />
                         Concluir entrega
                       </>
                     )}
@@ -416,7 +414,10 @@ function OpenTaskRouteCard({
                         </>
                       ) : (
                         <>
-                          <Check className="size-5 shrink-0 lg:size-6 xl:size-7" aria-hidden />
+                          <Check
+                            className="size-5 shrink-0 lg:size-6 xl:size-7"
+                            aria-hidden
+                          />
                           Confirmar entrega na expedição
                         </>
                       )}

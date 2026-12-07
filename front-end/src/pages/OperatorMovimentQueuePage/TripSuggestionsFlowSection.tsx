@@ -6,7 +6,6 @@ import {
   DeliverFlowActivitySubtitle,
   DeliverFlowCard,
   DeliverFlowDeferBanner,
-  DeliverFlowMachineCubeHighlight,
   DeliverThreeStepFlow,
   type DeliverFlowStepConfig,
 } from '@/components/operator-moviment/deliver-three-step-flow';
@@ -263,16 +262,13 @@ function SuggestionFlowCardBody({
         <div className="phone-landscape:shrink-0">
           <DeliverFlowActivitySubtitle
             typography="large"
-            start={
-              <DeliverFlowMachineCubeHighlight
-                machineName={machineName}
-                assetNumber={assetNumber}
-                pillar={pillar}
-                machineStreet={machineStreet}
-                cube={cube}
-                typography="large"
-              />
-            }
+            cube={cube}
+            machine={{
+              machineName,
+              assetNumber,
+              pillar,
+              machineStreet,
+            }}
             end={
               requestedAtLabel ? (
                 <time
@@ -302,7 +298,17 @@ function SuggestionFlowCardBody({
                   />
                 </>
               ) : (
-                'Rota combinada'
+                <>
+                  Rota combinada
+                  <ArrowUpRight
+                    className="size-4 rounded-full bg-green-200 phone-landscape:size-3 lg:size-5 xl:size-6"
+                    aria-hidden
+                  />
+                  <ArrowDownLeft
+                    className="size-4 rounded-full bg-red-200 phone-landscape:size-3 lg:size-5 xl:size-6"
+                    aria-hidden
+                  />
+                </>
               )}
             </span>
           </DeliverFlowActivitySubtitle>

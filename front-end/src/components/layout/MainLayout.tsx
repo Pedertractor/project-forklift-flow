@@ -127,6 +127,9 @@ export function MainLayout() {
                 id={APP_HEADER_ACTIONS_ID}
                 className="ml-auto flex min-w-0 items-center justify-end gap-2"
               />
+              <p className="m-0 hidden shrink-0 whitespace-nowrap pr-1 text-[10px] font-medium leading-snug tracking-wide text-zinc-500 sm:block lg:text-xs">
+                Pedertractor & TractorComponents
+              </p>
             </header>
           )}
 
