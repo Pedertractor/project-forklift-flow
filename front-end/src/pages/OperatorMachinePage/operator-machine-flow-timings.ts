@@ -55,7 +55,7 @@ export function supplyOnlyFlowStepTimings(
 
 /**
  * Abastecimento (montagem/preparo até a máquina em ABASTECER) → Aguardando →
- * A caminho → Entrega → Aguard. retirada → Retirada → Expedição.
+ * A caminho → Entrega → Retirada (logo após a entrega) → Expedição.
  */
 export function pickupWithReplenishmentFlowStepTimings(
   supply: OperatorMachineSupplyRequestListItem | null,
@@ -69,8 +69,7 @@ export function pickupWithReplenishmentFlowStepTimings(
     span(readyAt, delivery?.assignedAt),
     span(delivery?.assignedAt, delivery?.completedAt),
     null,
-    span(delivery?.completedAt, pickup.assignedAt),
-    span(pickup.assignedAt, pickup.completedAt),
+    span(delivery?.completedAt, pickup.completedAt),
     null,
   ];
 }

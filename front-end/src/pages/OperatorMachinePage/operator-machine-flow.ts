@@ -428,7 +428,6 @@ export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS = [
   { key: 'awaiting-deliver', title: 'Aguardando transporte' },
   { key: 'on-the-way', title: 'A caminho...' },
   { key: 'deliver', title: 'Entrega na máquina' },
-  { key: 'awaiting-pickup', title: 'Aguardando retirada' },
   { key: 'removing', title: 'Retirada em curso' },
   { key: 'done', title: 'Entregue na expedição' },
 ] as const;
@@ -439,7 +438,6 @@ export const PICKUP_WITH_REPLENISHMENT_FLOW_STEPS_TV = [
   { key: 'awaiting-deliver', title: 'Aguardando' },
   { key: 'on-the-way', title: 'A caminho' },
   { key: 'deliver', title: 'Entrega' },
-  { key: 'awaiting-pickup', title: 'Aguard. retirada' },
   { key: 'removing', title: 'Retirada' },
   { key: 'done', title: 'Expedição' },
 ] as const;
@@ -502,13 +500,14 @@ function supplyOnlyPhaseStatuses(
 /**
  * Etapa atualmente ativa (1-based) do fluxo único de retirada + abastecimento.
  *
- * O fluxo é SEQUENCIAL: primeiro a entrega do próximo pallet (etapas 1–4) e só
- * depois a retirada do pallet atual (etapas 5–7). A fase de retirada só avança
- * quando a entrega estiver CONCLUÍDA.
+ * O fluxo é SEQUENCIAL: primeiro a entrega do próximo pallet (etapas 1–4) e
+ * depois a retirada do pallet atual (etapas 5–6). Na solicitação em conjunto o
+ * mesmo transporte já faz a retirada logo após a entrega, então não há etapa
+ * «Aguardando retirada».
  *
  * 1 Aguardando abastecimento (montagem/preparo até a máquina estar em ABASTECER) ·
  * 2 Aguardando transporte · 3 A caminho... · 4 Entrega na máquina ·
- * 5 Aguardando retirada · 6 Retirada em curso · 7 Expedição
+ * 5 Retirada em curso · 6 Expedição
  */
 export function replenishmentPickupActiveStep(
   openSupply: OperatorMachineSupplyRequestListItem | null,
@@ -531,8 +530,8 @@ export function replenishmentPickupActiveStep(
     return 1;
   }
 
-  if (pickup.status === 'COMPLETED') return 8;
-  if (pickup.status === 'ASSIGNED' || pickup.status === 'IN_PROGRESS') return 6;
+  // Entrega concluída: a retirada já está em curso até a expedição.
+  if (pickup.status === 'COMPLETED') return 7;
   return 5;
 }
 
@@ -582,8 +581,7 @@ export function pickupWithReplenishmentFlowHeadline(
     'Pallet pronto — aguardando o transporte buscar no recebimento.',
     'O transporte está a caminho da máquina com o próximo pallet.',
     'Pallet entregue na máquina.',
-    'Pallet na máquina — aguardando o transporte aceitar a retirada.',
-    'O transporte aceitou — retirada em curso até a expedição.',
+    'Próximo pallet entregue — retirada em curso até a expedição.',
     'Pallet entregue na expedição.',
   ];
   return messages[activeIdx] ?? messages[0];
