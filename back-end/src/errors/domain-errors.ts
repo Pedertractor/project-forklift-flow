@@ -489,3 +489,26 @@ export class MovimentPalletPickupTaskAcceptError extends Error {
     this.name = "MovimentPalletPickupTaskAcceptError";
   }
 }
+
+export class OperatorSupplyRequestNotFoundError extends Error {
+  constructor(message = 'Solicitacao de abastecimento nao encontrada.') {
+    super(message)
+    this.name = 'OperatorSupplyRequestNotFoundError'
+  }
+}
+
+export class OperatorSupplyRequestNotOnOperatorMachineError extends Error {
+  constructor(message = 'Esta solicitacao de abastecimento nao pertence a maquina em operacao.') {
+    super(message)
+    this.name = 'OperatorSupplyRequestNotOnOperatorMachineError'
+  }
+}
+
+export class OperatorSupplyRequestCannotBeCanceledError extends Error {
+  constructor(
+    message = 'Nao e possivel cancelar: o abastecimento ja montou o pallet.',
+  ) {
+    super(message)
+    this.name = 'OperatorSupplyRequestCannotBeCanceledError'
+  }
+}

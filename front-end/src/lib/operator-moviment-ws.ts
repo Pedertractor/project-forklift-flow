@@ -8,6 +8,7 @@ const WS_PATH = '/ws/operator-moviment-pallet';
 const SUPPLY_REPLENISHMENT_EVENT_TYPES = new Set([
   'transport_presence_updated',
   'operator_supply_request_created',
+  'operator_supply_request_canceled',
   'delivery_task_created',
   'delivery_task_updated',
   'pickup_task_updated',

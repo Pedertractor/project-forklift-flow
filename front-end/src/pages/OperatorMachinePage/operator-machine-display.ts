@@ -7,6 +7,7 @@ import type {
 import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
 import {
   canCancelPickupRequest,
+  canCancelSupplyRequest,
   findActiveLinkedPickupForSupply,
   findDeliveryForPickup,
   findDeliveryForSupplyRequest,
@@ -107,6 +108,7 @@ export type OperatorMachineTaskListRow =
       subtitle: string;
       statusLabel: string;
       isCritical: false;
+      canCancel: boolean;
     };
 
 const TERMINAL_MACHINE_TASK_STATUSES = new Set<MachineTaskStatusValue>([
@@ -237,6 +239,7 @@ export function buildOperatorMachineTaskRows(
       subtitle: cube ? `Prisma ${cube}` : 'Solicitação de próximo prisma',
       statusLabel: machineSupplyStatusLabel(s, delivery),
       isCritical: false,
+      canCancel: canCancelSupplyRequest(s, delivery),
     });
   }
 

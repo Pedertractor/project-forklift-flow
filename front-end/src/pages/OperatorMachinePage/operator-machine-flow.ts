@@ -148,17 +148,38 @@ export function canCancelPickupRequest(
     return true;
   }
 
-  const linkedDelivery = deliveryTasks.find((d) => d.id === deliveryId);
+  // Retirada + abastecimento: só cancela enquanto o abastecimento não montou o pallet.
+  const linkedDelivery =
+    deliveryTasks.find((d) => d.id === deliveryId) ?? supply?.deliveryTask ?? null;
   if (
     linkedDelivery &&
-    linkedDelivery.status === 'CREATED' &&
-    linkedDelivery.acceptedBySupply &&
+    linkedDelivery.status !== 'CANCELED' &&
     linkedDelivery.preparedAt != null
   ) {
     return false;
   }
 
   return true;
+}
+
+/**
+ * Aviso ao abastecimento pode ser cancelado pelo operador da máquina enquanto o
+ * abastecimento não montou o pallet: aviso OPEN, ou entrega registrada ainda
+ * sem `preparedAt` e sem transporte.
+ */
+export function canCancelSupplyRequest(
+  supply: OperatorMachineSupplyRequestListItem,
+  delivery: DeliveryTaskListItem | null,
+): boolean {
+  if (supply.status === 'OPEN') return true;
+  if (supply.status !== 'FULFILLED') return false;
+  const effective = delivery ?? supply.deliveryTask ?? null;
+  if (!effective) return false;
+  return (
+    effective.status === 'CREATED' &&
+    effective.preparedAt == null &&
+    !(delivery?.assignedOperatorId ?? null)
+  );
 }
 
 export const PALLET_AT_RECEIVING_SUPPLY_BLOCKED_MESSAGE =

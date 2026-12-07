@@ -12,6 +12,9 @@ import {
   OperatorWithoutSectorError,
   PickupTaskAlreadyOpenError,
   PickupTaskCannotBeCanceledError,
+  OperatorSupplyRequestCannotBeCanceledError,
+  OperatorSupplyRequestNotFoundError,
+  OperatorSupplyRequestNotOnOperatorMachineError,
   PickupTaskNotFoundError,
   PickupTaskNotOnOperatorMachineError,
   ToolingMachineMismatchError,
@@ -20,6 +23,7 @@ import {
 import {
   bindOperatorToMachine,
   cancelPickupRequestByOperator,
+  cancelSupplyRequestByOperator,
   createToolingForOperatorMachine,
   deleteToolingForOperatorMachine,
   getOperatorCurrentMachine,
@@ -387,6 +391,38 @@ export const postCancelPickupRequest: RouteHandlerMethod = async (
       return reply.status(403).send({ error: error.message })
     }
     if (error instanceof PickupTaskCannotBeCanceledError) {
+      return reply.status(409).send({ error: error.message })
+    }
+    throw error
+  }
+}
+
+export const postCancelSupplyRequest: RouteHandlerMethod = async (
+  request,
+  reply,
+) => {
+  const user = request.user as AppJwtPayload
+  const { supplyRequestId } = request.params as { supplyRequestId?: string }
+  if (typeof supplyRequestId !== 'string' || supplyRequestId.trim() === '') {
+    return reply.status(400).send({ error: 'Informe supplyRequestId.' })
+  }
+  try {
+    const result = await cancelSupplyRequestByOperator(
+      user.sub,
+      supplyRequestId.trim(),
+    )
+    return reply.send(result)
+  } catch (error) {
+    if (error instanceof OperatorMachineNotBoundError) {
+      return reply.status(400).send({ error: error.message })
+    }
+    if (error instanceof OperatorSupplyRequestNotFoundError) {
+      return reply.status(404).send({ error: error.message })
+    }
+    if (error instanceof OperatorSupplyRequestNotOnOperatorMachineError) {
+      return reply.status(403).send({ error: error.message })
+    }
+    if (error instanceof OperatorSupplyRequestCannotBeCanceledError) {
       return reply.status(409).send({ error: error.message })
     }
     throw error

@@ -177,6 +177,8 @@ export interface OperatorMachineTasksListProps {
   busy?: boolean;
   cancelPickupPendingId?: string | null;
   onRequestCancelPickup?: (pickupTaskId: string) => void;
+  cancelSupplyPendingId?: string | null;
+  onRequestCancelSupply?: (supplyRequestId: string) => void;
   /** Exibe nome da máquina no card (monitor TV / multi-máquina). */
   showMachineName?: boolean;
   /** Mensagem quando não há fluxos (default: texto da dobra). */
@@ -210,6 +212,8 @@ export function OperatorMachineTasksList({
   busy = false,
   cancelPickupPendingId = null,
   onRequestCancelPickup,
+  cancelSupplyPendingId = null,
+  onRequestCancelSupply,
   showMachineName = false,
   emptyTitle = 'Nenhuma solicitação em aberto. Se necessário, solicite uma retirada ou abastecimento de pallet.',
   className,
@@ -259,6 +263,8 @@ export function OperatorMachineTasksList({
           busy={busy}
           cancelPickupPendingId={cancelPickupPendingId}
           onRequestCancelPickup={onRequestCancelPickup}
+          cancelSupplyPendingId={cancelSupplyPendingId}
+          onRequestCancelSupply={onRequestCancelSupply}
           showMachineName={showMachineName}
           compact={compact}
           dark={dark}
@@ -278,6 +284,8 @@ interface RequestFlowCardProps {
   busy: boolean;
   cancelPickupPendingId: string | null;
   onRequestCancelPickup?: (pickupTaskId: string) => void;
+  cancelSupplyPendingId?: string | null;
+  onRequestCancelSupply?: (supplyRequestId: string) => void;
   showMachineName?: boolean;
   compact?: boolean;
   dark?: boolean;
@@ -349,6 +357,8 @@ function RequestFlowCard({
   busy,
   cancelPickupPendingId,
   onRequestCancelPickup,
+  cancelSupplyPendingId = null,
+  onRequestCancelSupply,
   showMachineName = false,
   compact = false,
   dark = false,
@@ -373,6 +383,8 @@ function RequestFlowCard({
 
   const showCancelButton =
     row.kind === 'PICKUP' && row.canCancel && onRequestCancelPickup;
+  const showCancelSupplyButton =
+    row.kind === 'SUPPLY' && row.canCancel && onRequestCancelSupply;
 
   const machineLabel = showMachineName
     ? resolveMachineLabel(deliveryTask, pickupTask, supplyRequest)
@@ -476,7 +488,26 @@ function RequestFlowCard({
           >
             {cancelPickupPendingId === row.id
               ? 'Cancelando…'
-              : 'Cancelar retirada'}
+              : row.kind === 'PICKUP' && row.linkedToReplenishmentFlow
+                ? 'Cancelar solicitação'
+                : 'Cancelar retirada'}
+          </Button>
+        ) : null}
+        {showCancelSupplyButton ? (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(
+              'shrink-0 text-red-700 hover:bg-red-50',
+              dark && 'border-red-800 text-red-300 hover:bg-red-950/50',
+              compact && 'h-8 px-2 text-xs',
+            )}
+            disabled={busy}
+            onClick={() => onRequestCancelSupply(row.id)}
+          >
+            {cancelSupplyPendingId === row.id
+              ? 'Cancelando…'
+              : 'Cancelar solicitação'}
           </Button>
         ) : null}
         {(showForkliftIcon || palletTruckIconSrc) && equipmentLabel ? (

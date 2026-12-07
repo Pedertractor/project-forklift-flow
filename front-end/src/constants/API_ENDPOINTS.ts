@@ -59,6 +59,8 @@ export const API_ENDPOINTS = {
       `/operator-machine/toolings/${encodeURIComponent(toolingId)}`,
     CANCEL_PICKUP: (pickupTaskId: string) =>
       `/operator-machine/pickup-tasks/${encodeURIComponent(pickupTaskId)}/cancel`,
+    CANCEL_SUPPLY_REQUEST: (supplyRequestId: string) =>
+      `/operator-machine/supply-requests/${encodeURIComponent(supplyRequestId)}/cancel`,
   },
   OPERATOR_MOVIMENT_PALLET: {
     MOVIMENT_PALLETS: '/operator-moviment-pallet/moviment-pallets',

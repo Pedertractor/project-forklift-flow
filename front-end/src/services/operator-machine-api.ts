@@ -111,6 +111,20 @@ export async function postCancelOperatorPickup(pickupTaskId: string) {
   return res;
 }
 
+export async function postCancelOperatorSupplyRequest(supplyRequestId: string) {
+  const res = await apiAuthFetch<{
+    supplyRequestId: string;
+    deliveryCanceled: boolean;
+    pickupCanceled: boolean;
+  }>(API_ENDPOINTS.OPERATOR_MACHINE.CANCEL_SUPPLY_REQUEST(supplyRequestId), {
+    method: 'POST',
+  });
+  if (!res?.supplyRequestId) {
+    throw new Error('Resposta inválida ao cancelar a solicitação de abastecimento.');
+  }
+  return res;
+}
+
 export async function postOperatorSupplyOnly(options?: { toolingId?: string }) {
   const res = await apiAuthFetch<{
     operatorSupplyRequest: { id: string; status: string };

@@ -13,6 +13,7 @@ import {
   fetchOperatorSupplyRequests,
   postOperatorBindMachine,
   postCancelOperatorPickup,
+  postCancelOperatorSupplyRequest,
   postOperatorMachineTooling,
   deleteOperatorMachineTooling,
   postOperatorPickupOnly,
@@ -64,6 +65,7 @@ export function useOperatorMachinePage() {
 
   const [endShiftOpen, setEndShiftOpen] = useState(false);
   const [cancelPickupId, setCancelPickupId] = useState<string | null>(null);
+  const [cancelSupplyId, setCancelSupplyId] = useState<string | null>(null);
   const [bindConfirmMachineId, setBindConfirmMachineId] = useState<
     string | null
   >(null);
@@ -351,7 +353,22 @@ export function useOperatorMachinePage() {
     onError: toastApiError,
   });
 
+  const cancelSupplyMut = useMutation({
+    mutationFn: (supplyRequestId: string) =>
+      postCancelOperatorSupplyRequest(supplyRequestId),
+    onSuccess: () => {
+      setCancelSupplyId(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
+      void queryClient.invalidateQueries({ queryKey: queryKeyOperatorSupply });
+      void queryClient.invalidateQueries({ queryKey: ['operator-moviment'] });
+      void queryClient.invalidateQueries({ queryKey: ['delivery-tasks'] });
+      toast.success('Solicitação ao abastecimento cancelada.');
+    },
+    onError: toastApiError,
+  });
+
   const busy =
+    cancelSupplyMut.isPending ||
     unbindMut.isPending ||
     pickupOnlyMut.isPending ||
     pickupWithReplenishmentMut.isPending ||
@@ -415,6 +432,9 @@ export function useOperatorMachinePage() {
     cancelPickupMut,
     cancelPickupId,
     setCancelPickupId,
+    cancelSupplyMut,
+    cancelSupplyId,
+    setCancelSupplyId,
     busy,
   };
 }

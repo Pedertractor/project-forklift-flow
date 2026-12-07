@@ -73,6 +73,7 @@ export function shouldInvalidateSupplyReplenishmentPage(
 ): boolean {
   switch (event.type) {
     case 'operator_supply_request_created':
+    case 'operator_supply_request_canceled':
     case 'transport_presence_updated':
     case 'delivery_task_created':
     case 'machine_production_status_updated':

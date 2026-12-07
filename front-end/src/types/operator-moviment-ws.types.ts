@@ -15,6 +15,7 @@ export type OperatorMovimentWsEventType =
   | 'machine_production_status_updated'
   | 'machine_tooling_updated'
   | 'operator_supply_request_created'
+  | 'operator_supply_request_canceled'
   | 'transport_presence_updated'
   /** Legado — mantido para compatibilidade */
   | 'replenishment_request_created'
@@ -114,6 +115,13 @@ export interface OperatorMovimentWsOperatorSupplyRequestCreated
   machineId: string;
 }
 
+export interface OperatorMovimentWsOperatorSupplyRequestCanceled
+  extends OperatorMovimentWsEventBase {
+  type: 'operator_supply_request_canceled';
+  sectorId: string;
+  machineId: string;
+}
+
 export type OperatorMovimentWsEvent =
   | OperatorMovimentWsEventBase
   | OperatorMovimentWsSectorEvent
@@ -123,4 +131,5 @@ export type OperatorMovimentWsEvent =
   | OperatorMovimentWsMachineProductionStatusUpdated
   | OperatorMovimentWsMachineToolingUpdated
   | OperatorMovimentWsOperatorSupplyRequestCreated
+  | OperatorMovimentWsOperatorSupplyRequestCanceled
   | OperatorMovimentWsReplenishmentStatusUpdated;

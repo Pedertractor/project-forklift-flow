@@ -41,6 +41,7 @@ const SECTOR_QUEUE_EVENT_TYPES = new Set([
 ])
 
 const SUPPLY_REPLENISHMENT_EVENT_TYPES = new Set([
+  'operator_supply_request_canceled',
   'transport_presence_updated',
   'pickup_task_updated',
   'operator_supply_request_created',
@@ -321,6 +322,18 @@ export function operatorMovimentPalletWsBroadcastOperatorSupplyRequestCreated(
 ): void {
   broadcast({
     type: 'operator_supply_request_created' as const,
+    sectorId,
+    machineId,
+  })
+}
+
+/** Operador da máquina cancelou o aviso ao abastecimento (atualiza abastecedor e TV). */
+export function operatorMovimentPalletWsBroadcastOperatorSupplyRequestCanceled(
+  sectorId: string,
+  machineId: string,
+): void {
+  broadcast({
+    type: 'operator_supply_request_canceled' as const,
     sectorId,
     machineId,
   })
