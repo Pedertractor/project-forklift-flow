@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { toastApiError } from '@/lib/toast-helpers';
 import { ENV } from '@/constants/env';
@@ -21,7 +21,67 @@ type StatusQueueItem = {
   machineName: string;
 };
 
+export type MachineSortKey =
+  | 'NAME'
+  | 'NEEDS_SUPPLY'
+  | 'WORKING'
+  | 'STREET'
+  | 'OPERATOR'
+  | 'RECENT';
+
+const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+
+function compareName(a: MachineListItem, b: MachineListItem): number {
+  return collator.compare(a.name, b.name);
+}
+
+/** Vazios sempre por último; empate desempata por nome. */
+function compareOptionalText(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  a2: MachineListItem,
+  b2: MachineListItem,
+): number {
+  const x = a?.trim() ?? '';
+  const y = b?.trim() ?? '';
+  if (!x && y) return 1;
+  if (x && !y) return -1;
+  return collator.compare(x, y) || compareName(a2, b2);
+}
+
+export function sortMachines(
+  list: MachineListItem[],
+  key: MachineSortKey,
+): MachineListItem[] {
+  const sorted = [...list];
+  sorted.sort((a, b) => {
+    switch (key) {
+      case 'NEEDS_SUPPLY':
+      case 'WORKING': {
+        const first = key === 'NEEDS_SUPPLY' ? 'ABASTECER' : 'TRABALHANDO';
+        const diff =
+          Number(b.productionStatus === first) -
+          Number(a.productionStatus === first);
+        return diff || compareName(a, b);
+      }
+      case 'STREET':
+        return compareOptionalText(a.machineStreet?.name, b.machineStreet?.name, a, b);
+      case 'OPERATOR':
+        return compareOptionalText(a.user?.name, b.user?.name, a, b);
+      case 'RECENT':
+        return (
+          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime() ||
+          compareName(a, b)
+        );
+      default:
+        return compareName(a, b);
+    }
+  });
+  return sorted;
+}
+
 export function useSupplyMachineStatusPage() {
+  const [sortKey, setSortKey] = useState<MachineSortKey>('NAME');
   const queryClient = useQueryClient();
   const apiReady = useApiReady();
   const token = useAuthStore((s) => s.token);
@@ -48,8 +108,8 @@ export function useSupplyMachineStatusPage() {
   });
 
   const machines = useMemo(
-    () => machinesQuery.data ?? [],
-    [machinesQuery.data],
+    () => sortMachines(machinesQuery.data ?? [], sortKey),
+    [machinesQuery.data, sortKey],
   );
   const machinesEmpty =
     apiReady && machinesQuery.isSuccess && machines.length === 0;
@@ -160,6 +220,8 @@ export function useSupplyMachineStatusPage() {
     machines,
     machinesEmpty,
     setMachineStatus,
+    sortKey,
+    setSortKey,
   };
 }
 
