@@ -1,9 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type {
-  DeliveryTaskListItem,
-  MachineTaskStatusValue,
-  PickupTaskListItem,
-} from '@/types/machine-task.types';
+import type { MachineTaskStatusValue } from '@/types/machine-task.types';
 import type {
   OperatorMovimentWsDeliveryTaskUpdated,
   OperatorMovimentWsMachineProductionStatusUpdated,
@@ -13,7 +9,7 @@ import type {
   MachineListItem,
   MachineProductionStatus,
 } from '@/types/machine.types';
-import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
+import type { OperatorMachineTasksSnapshot } from '@/services/operator-machine-api';
 
 export const OPERATOR_MACHINE_TASKS_QUERY_KEY = [
   'operator-machine',
@@ -25,12 +21,22 @@ export const OPERATOR_MACHINE_MY_MACHINE_QUERY_KEY = [
   'my-machine',
 ] as const;
 
-type MachineTasksCache = {
-  deliveryTasks: DeliveryTaskListItem[];
-  pickupTasks: PickupTaskListItem[];
-  openSupply: { id: string; status: string } | null;
-  supplyRequests: OperatorMachineSupplyRequestListItem[];
-};
+type MachineTasksCache = OperatorMachineTasksSnapshot;
+
+/**
+ * Grava no painel o snapshot que veio na resposta da própria solicitação do
+ * operador da máquina: o card aparece na hora, sem esperar outro GET. Antes,
+ * cancela buscas em andamento — uma iniciada antes do POST traria a lista sem
+ * a solicitação nova e sobrescreveria o snapshot ao terminar.
+ */
+export async function applyOperatorMachineTasksSnapshot(
+  queryClient: QueryClient,
+  snapshot: OperatorMachineTasksSnapshot,
+): Promise<void> {
+  const key = [...OPERATOR_MACHINE_TASKS_QUERY_KEY];
+  await queryClient.cancelQueries({ queryKey: key });
+  queryClient.setQueryData<MachineTasksCache>(key, snapshot);
+}
 
 function patchTaskStatus<
   T extends { id: string; status: MachineTaskStatusValue },

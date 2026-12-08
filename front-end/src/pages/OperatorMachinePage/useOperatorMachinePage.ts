@@ -33,7 +33,10 @@ import { useOperatorMovimentWork } from '@/components/layout/OperatorMovimentWor
 import { useAuthStore } from '@/store/auth.store';
 import { hasAdminPrivileges } from '@/types/role.types';
 import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
-import { applyOperatorMachineCancelToCache } from '@/lib/operator-machine-realtime-cache';
+import {
+  applyOperatorMachineCancelToCache,
+  applyOperatorMachineTasksSnapshot,
+} from '@/lib/operator-machine-realtime-cache';
 
 const queryKeyMyMachine = ['operator-machine', 'my-machine'] as const;
 const queryKeyTasks = ['operator-machine', 'machine-tasks'] as const;
@@ -239,8 +242,8 @@ export function useOperatorMachinePage() {
         isCritical: input?.isCritical === true,
         typeMovimentPallet: input?.typeMovimentPallet,
       }),
-    onSuccess: (res) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
+    onSuccess: async (res) => {
+      await applyOperatorMachineTasksSnapshot(queryClient, res.machineTasks);
       void queryClient.invalidateQueries({ queryKey: ['operator-moviment'] });
       const linked = res.pickupTask.linkedSupplyRequestId != null;
       const joinedInFlight =
@@ -271,8 +274,8 @@ export function useOperatorMachinePage() {
         isCritical: input?.isCritical === true,
         typeMovimentPallet: input?.typeMovimentPallet,
       }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeyTasks });
+    onSuccess: async (res) => {
+      await applyOperatorMachineTasksSnapshot(queryClient, res.machineTasks);
       toast.success(
         'Retirada solicitada e abastecimento avisado para o próximo prisma.',
       );
@@ -282,7 +285,8 @@ export function useOperatorMachinePage() {
 
   const supplyOnlyMut = useMutation({
     mutationFn: () => postOperatorSupplyOnly(),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
+      await applyOperatorMachineTasksSnapshot(queryClient, res.machineTasks);
       if (res.created) {
         toast.success('Solicitação ao abastecimento registrada.');
       } else {

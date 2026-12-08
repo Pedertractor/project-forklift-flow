@@ -50,27 +50,42 @@ export async function deleteOperatorUnbindMachine() {
   });
 }
 
-export async function fetchOperatorMachineTasks() {
-  const res = await apiAuthFetch<{
-    deliveryTasks: DeliveryTaskListItem[];
-    pickupTasks: PickupTaskListItem[];
-    openSupply: { id: string; status: string } | null;
-    supplyRequests: OperatorMachineSupplyRequestListItem[];
-  }>(API_ENDPOINTS.OPERATOR_MACHINE.MACHINE_TASKS, { method: 'GET' });
+/** Painel do operador da máquina: tarefas e avisos numa única resposta. */
+export type OperatorMachineTasksSnapshot = {
+  deliveryTasks: DeliveryTaskListItem[];
+  pickupTasks: PickupTaskListItem[];
+  openSupply: { id: string; status: string } | null;
+  /** Avisos ao abastecimento na mesma resposta das tarefas (dados coerentes entre si). */
+  supplyRequests: OperatorMachineSupplyRequestListItem[];
+};
+
+function normalizeMachineTasksSnapshot(
+  res: Partial<OperatorMachineTasksSnapshot> | null | undefined,
+): OperatorMachineTasksSnapshot {
   return {
     deliveryTasks: res?.deliveryTasks ?? [],
     pickupTasks: res?.pickupTasks ?? [],
     openSupply: res?.openSupply ?? null,
-    /** Avisos ao abastecimento na mesma resposta das tarefas (dados coerentes entre si). */
     supplyRequests: res?.supplyRequests ?? [],
   };
+}
+
+export async function fetchOperatorMachineTasks(): Promise<OperatorMachineTasksSnapshot> {
+  const res = await apiAuthFetch<OperatorMachineTasksSnapshot>(
+    API_ENDPOINTS.OPERATOR_MACHINE.MACHINE_TASKS,
+    { method: 'GET' },
+  );
+  return normalizeMachineTasksSnapshot(res);
 }
 
 export async function postOperatorPickupOnly(options?: {
   isCritical?: boolean;
   typeMovimentPallet?: 'FORKLIFT' | 'ANY';
 }) {
-  const res = await apiAuthFetch<{ pickupTask: PickupTaskListItem }>(
+  const res = await apiAuthFetch<{
+    pickupTask: PickupTaskListItem;
+    machineTasks: OperatorMachineTasksSnapshot;
+  }>(
     API_ENDPOINTS.OPERATOR_MACHINE.PICKUP_ONLY,
     {
       method: 'POST',
@@ -85,7 +100,7 @@ export async function postOperatorPickupOnly(options?: {
   if (!res?.pickupTask) {
     throw new Error('Resposta inválida ao solicitar retirada.');
   }
-  return res;
+  return { ...res, machineTasks: normalizeMachineTasksSnapshot(res.machineTasks) };
 }
 
 export async function postCancelOperatorPickup(pickupTaskId: string) {
@@ -121,6 +136,7 @@ export async function postOperatorSupplyOnly(options?: { toolingId?: string }) {
   const res = await apiAuthFetch<{
     operatorSupplyRequest: { id: string; status: string };
     created: boolean;
+    machineTasks: OperatorMachineTasksSnapshot;
   }>(API_ENDPOINTS.OPERATOR_MACHINE.SUPPLY_ONLY, {
     method: 'POST',
     body: JSON.stringify({
@@ -130,7 +146,7 @@ export async function postOperatorSupplyOnly(options?: { toolingId?: string }) {
   if (!res?.operatorSupplyRequest) {
     throw new Error('Resposta inválida ao solicitar abastecimento.');
   }
-  return res;
+  return { ...res, machineTasks: normalizeMachineTasksSnapshot(res.machineTasks) };
 }
 
 export async function postOperatorPickupWithReplenishment(options?: {
@@ -141,6 +157,7 @@ export async function postOperatorPickupWithReplenishment(options?: {
   const res = await apiAuthFetch<{
     pickupTask: PickupTaskListItem;
     operatorSupplyRequest: { id: string; status: string };
+    machineTasks: OperatorMachineTasksSnapshot;
   }>(API_ENDPOINTS.OPERATOR_MACHINE.PICKUP_WITH_REPLENISHMENT, {
     method: 'POST',
     body: JSON.stringify({
@@ -154,7 +171,7 @@ export async function postOperatorPickupWithReplenishment(options?: {
   if (!res?.pickupTask) {
     throw new Error('Resposta inválida ao solicitar retirada e abastecimento.');
   }
-  return res;
+  return { ...res, machineTasks: normalizeMachineTasksSnapshot(res.machineTasks) };
 }
 
 export async function fetchOperatorMachineToolings() {

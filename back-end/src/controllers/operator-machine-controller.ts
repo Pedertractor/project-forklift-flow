@@ -207,7 +207,8 @@ export const postRequestPickupOnly: RouteHandlerMethod = async (
   }
   try {
     const result = await requestPickupOnly(user.sub, parsed.options)
-    return reply.status(201).send(result)
+    const machineTasks = await listMachineTasksForOperator(user.sub)
+    return reply.status(201).send({ ...result, machineTasks })
   } catch (error) {
     if (error instanceof OperatorMachineNotBoundError) {
       return reply.status(400).send({ error: error.message })
@@ -239,7 +240,10 @@ export const postRequestSupplyOnly: RouteHandlerMethod = async (
       user.sub,
       toolingId ? { toolingId } : undefined,
     )
-    return reply.status(result.created ? 201 : 200).send(result)
+    const machineTasks = await listMachineTasksForOperator(user.sub)
+    return reply
+      .status(result.created ? 201 : 200)
+      .send({ ...result, machineTasks })
   } catch (error) {
     if (error instanceof OperatorMachineNotBoundError) {
       return reply.status(400).send({ error: error.message })
@@ -273,7 +277,8 @@ export const postRequestPickupWithReplenishment: RouteHandlerMethod = async (
   }
   try {
     const result = await requestPickupWithReplenishment(user.sub, parsed.options)
-    return reply.status(201).send(result)
+    const machineTasks = await listMachineTasksForOperator(user.sub)
+    return reply.status(201).send({ ...result, machineTasks })
   } catch (error) {
     if (error instanceof OperatorMachineNotBoundError) {
       return reply.status(400).send({ error: error.message })
