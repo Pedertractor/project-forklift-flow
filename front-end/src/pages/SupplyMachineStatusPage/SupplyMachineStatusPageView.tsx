@@ -6,26 +6,30 @@ import { ENV } from '@/constants/env';
 import { cn } from '@/lib/utils';
 import { typeMachineImageSrc } from '@/pages/TypeMachinesPage/useTypeMachinesPage';
 import { MachineMetaText } from '@/components/machines/MachineMetaText';
-import type { MachineListItem, MachineProductionStatus } from '@/types/machine.types';
+import {
+  CollapsibleSortBox,
+  type SortOption,
+} from '@/components/sort-options/CollapsibleSortBox';
+import type {
+  MachineListItem,
+  MachineProductionStatus,
+} from '@/types/machine.types';
 import {
   ArrowDownAZ,
   ArrowLeftIcon,
-  ArrowUpDown,
-  ChevronDown,
   Clock,
   Factory,
   Package,
   Road,
   UserRound,
 } from 'lucide-react';
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type {
   MachineSortKey,
   SupplyMachineStatusPageViewModel,
 } from './useSupplyMachineStatusPage';
 
-const SORT_OPTIONS: { key: MachineSortKey; label: string; icon: typeof Factory }[] = [
+const SORT_OPTIONS: SortOption<MachineSortKey>[] = [
   { key: 'NAME', label: 'Nome (A-Z)', icon: ArrowDownAZ },
   { key: 'NEEDS_SUPPLY', label: 'Abastecer primeiro', icon: Package },
   { key: 'WORKING', label: 'Trabalhando primeiro', icon: Factory },
@@ -151,7 +155,9 @@ function MachineStatusCard({
                 </span>
               </p>
             ) : (
-              <p className="mt-2 text-xs text-zinc-400">Sem operador vinculado</p>
+              <p className="mt-2 text-xs text-zinc-400">
+                Sem operador vinculado
+              </p>
             )}
           </div>
         </div>
@@ -195,7 +201,6 @@ export function SupplyMachineStatusPageView(
   } = vm;
 
   const navigate = useNavigate();
-  const [sortOpen, setSortOpen] = useState(false);
 
   return (
     <main className="px-4 py-8 max-[800px]:px-3 max-[800px]:py-5">
@@ -224,7 +229,8 @@ export function SupplyMachineStatusPageView(
 
         {!ENV.API_URL ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Defina <code className="font-mono">VITE_BASE_URL_API</code> e faça login.
+            Defina <code className="font-mono">VITE_BASE_URL_API</code> e faça
+            login.
           </p>
         ) : !token ? (
           <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -268,74 +274,27 @@ export function SupplyMachineStatusPageView(
           </Card>
         ) : (
           <>
-          <section
-            className="mt-4 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 shadow-sm"
-            aria-label="Ordenar máquinas"
-          >
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-2 text-left"
-              aria-expanded={sortOpen}
-              onClick={() => setSortOpen((open) => !open)}
+            <CollapsibleSortBox
+              className="mt-4"
+              options={SORT_OPTIONS}
+              value={sortKey}
+              onChange={setSortKey}
+              countLabel={`${machines.length} máquina${machines.length === 1 ? '' : 's'}`}
+              ariaLabel="Ordenar máquinas"
+            />
+            <ul
+              className="mt-3 m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
+              aria-label="Máquinas do setor"
             >
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                <ArrowUpDown className="size-3.5 shrink-0" aria-hidden />
-                Ordenar por
-                <span className="truncate normal-case tracking-normal text-zinc-900">
-                  · {SORT_OPTIONS.find((o) => o.key === sortKey)?.label}
-                </span>
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-2 text-[11px] text-zinc-500">
-                {machines.length} máquina{machines.length === 1 ? '' : 's'}
-                <ChevronDown
-                  className={cn(
-                    'size-4 transition-transform',
-                    sortOpen && 'rotate-180',
-                  )}
-                  aria-hidden
+              {machines.map((machine) => (
+                <MachineStatusCard
+                  key={machine.id}
+                  machine={machine}
+                  disabled={!apiReady || machinesEmpty}
+                  onSetStatus={(status) => setMachineStatus(machine, status)}
                 />
-              </span>
-            </button>
-            {sortOpen ? (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {SORT_OPTIONS.map(({ key, label, icon: Icon }) => {
-                const active = sortKey === key;
-                return (
-                  <Button
-                    key={key}
-                    type="button"
-                    variant="outline"
-                    aria-pressed={active}
-                    title={label}
-                    className={cn(
-                      'h-7 gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-all',
-                      active
-                        ? 'border-zinc-900 bg-zinc-900 text-white hover:bg-zinc-800 hover:text-white'
-                        : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:border-zinc-300 hover:bg-white',
-                    )}
-                    onClick={() => setSortKey(key)}
-                  >
-                    <Icon className="size-3.5 shrink-0" aria-hidden />
-                    {label}
-                  </Button>
-                );
-              })}
-            </div>
-            ) : null}
-          </section>
-          <ul
-            className="mt-3 m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
-            aria-label="Máquinas do setor"
-          >
-            {machines.map((machine) => (
-              <MachineStatusCard
-                key={machine.id}
-                machine={machine}
-                disabled={!apiReady || machinesEmpty}
-                onSetStatus={(status) => setMachineStatus(machine, status)}
-              />
-            ))}
-          </ul>
+              ))}
+            </ul>
           </>
         )}
       </div>

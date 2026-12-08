@@ -22,6 +22,88 @@ import { hasAdminPrivileges } from '@/types/role.types';
 import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
 import type { ReplenishmentMovimentType } from '@/types/replenishment-moviment.types';
 
+export type SupplyRequestSortKey =
+  | 'NAME'
+  | 'NEEDS_SUPPLY'
+  | 'OLDEST'
+  | 'RECENT'
+  | 'STREET'
+  | 'OPERATOR';
+
+const collator = new Intl.Collator('pt-BR', {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+function compareMachineName(
+  a: OperatorMachineSupplyRequestListItem,
+  b: OperatorMachineSupplyRequestListItem,
+): number {
+  return collator.compare(a.machine.name, b.machine.name);
+}
+
+function compareCreatedAt(
+  a: OperatorMachineSupplyRequestListItem,
+  b: OperatorMachineSupplyRequestListItem,
+): number {
+  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+}
+
+/** Vazios sempre por último; empate desempata por máquina e pela mais antiga. */
+function compareOptionalText(
+  x: string | null | undefined,
+  y: string | null | undefined,
+  a: OperatorMachineSupplyRequestListItem,
+  b: OperatorMachineSupplyRequestListItem,
+): number {
+  const left = x?.trim() ?? '';
+  const right = y?.trim() ?? '';
+  if (!left && right) return 1;
+  if (left && !right) return -1;
+  return (
+    collator.compare(left, right) ||
+    compareMachineName(a, b) ||
+    compareCreatedAt(a, b)
+  );
+}
+
+/** Mesma dinâmica de ordenação da tela «Status das máquinas de dobra». */
+export function sortSupplyRequests(
+  list: OperatorMachineSupplyRequestListItem[],
+  key: SupplyRequestSortKey,
+): OperatorMachineSupplyRequestListItem[] {
+  return [...list].sort((a, b) => {
+    switch (key) {
+      case 'NEEDS_SUPPLY': {
+        const diff =
+          Number(b.machine.productionStatus === 'ABASTECER') -
+          Number(a.machine.productionStatus === 'ABASTECER');
+        return diff || compareCreatedAt(a, b);
+      }
+      case 'OLDEST':
+        return compareCreatedAt(a, b) || compareMachineName(a, b);
+      case 'RECENT':
+        return compareCreatedAt(b, a) || compareMachineName(a, b);
+      case 'STREET':
+        return compareOptionalText(
+          a.machine.machineStreet?.name,
+          b.machine.machineStreet?.name,
+          a,
+          b,
+        );
+      case 'OPERATOR':
+        return compareOptionalText(
+          a.requestedBy.name,
+          b.requestedBy.name,
+          a,
+          b,
+        );
+      default:
+        return compareMachineName(a, b) || compareCreatedAt(a, b);
+    }
+  });
+}
+
 function useApiReady(): boolean {
   const token = useAuthStore((s) => s.token);
   return Boolean(ENV.API_URL && token);
@@ -55,9 +137,14 @@ export function useSupplyPendingPreparationPage() {
   const machinesEmpty =
     apiReady && machinesQuery.isSuccess && machinesForSelect.length === 0;
 
+  const [sortKey, setSortKey] = useState<SupplyRequestSortKey>('NAME');
   const operatorSupplyRows = useMemo(
-    () => normalizeOperatorSupplyRequests(pendingQuery.data),
-    [pendingQuery.data],
+    () =>
+      sortSupplyRequests(
+        normalizeOperatorSupplyRequests(pendingQuery.data),
+        sortKey,
+      ),
+    [pendingQuery.data, sortKey],
   );
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -190,6 +277,8 @@ export function useSupplyPendingPreparationPage() {
     hasSector,
     pendingQuery,
     operatorSupplyRows,
+    sortKey,
+    setSortKey,
     machinesForSelect,
     machinesEmpty,
     createOpen,

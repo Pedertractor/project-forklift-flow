@@ -4,14 +4,39 @@ import { ENV } from '@/constants/env';
 import { formatOperatorSupplyCreatedAt } from '@/pages/OperatorMachinePage/operator-machine-requests.model';
 import { cn } from '@/lib/utils';
 import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
-import type { SupplyPendingPreparationPageViewModel } from './useSupplyPendingPreparationPage';
+import type {
+  SupplyPendingPreparationPageViewModel,
+  SupplyRequestSortKey,
+} from './useSupplyPendingPreparationPage';
 import { typeMachineImageSrc } from '@/pages/TypeMachinesPage/useTypeMachinesPage';
-import { ArrowLeftIcon, Wrench } from 'lucide-react';
+import {
+  ArrowDownAZ,
+  ArrowLeftIcon,
+  Clock,
+  Hourglass,
+  Package,
+  Road,
+  UserRound,
+  Wrench,
+} from 'lucide-react';
+import {
+  CollapsibleSortBox,
+  type SortOption,
+} from '@/components/sort-options/CollapsibleSortBox';
 import { Button } from '@/components/ui/brand-button';
 import { useNavigate } from 'react-router-dom';
 import { EmptyStateMessage } from '@/components/empty-state-message/empty-state-message';
 import { MachineMetaText } from '@/components/machines/MachineMetaText';
 import AccordionLoader from '@/components/accordionLoader/accordion-loader';
+
+const SORT_OPTIONS: SortOption<SupplyRequestSortKey>[] = [
+  { key: 'NAME', label: 'Máquina (A-Z)', icon: ArrowDownAZ },
+  { key: 'NEEDS_SUPPLY', label: 'Abastecer primeiro', icon: Package },
+  { key: 'OLDEST', label: 'Mais antigas', icon: Hourglass },
+  { key: 'RECENT', label: 'Mais recentes', icon: Clock },
+  { key: 'STREET', label: 'Rua', icon: Road },
+  { key: 'OPERATOR', label: 'Operador', icon: UserRound },
+];
 
 function OperatorSupplyRequestCard({
   row,
@@ -112,6 +137,8 @@ export function SupplyPendingPreparationPageView(
     hasSector,
     pendingQuery,
     operatorSupplyRows,
+    sortKey,
+    setSortKey,
     machinesForSelect,
     machinesEmpty,
     createOpen,
@@ -213,19 +240,29 @@ export function SupplyPendingPreparationPageView(
             <EmptyStateMessage title="Nenhuma solicitação de operador de máquina no setor." />
           </Card>
         ) : (
-          <ul
-            className="mt-6 m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3"
-            aria-label="Solicitações dos operadores de máquina"
-          >
-            {operatorSupplyRows.map((row) => (
-              <OperatorSupplyRequestCard
-                key={row.id}
-                row={row}
-                disabled={!apiReady || busy || machinesEmpty}
-                onSelect={() => openCreateFromOperatorSupply(row)}
-              />
-            ))}
-          </ul>
+          <>
+            <CollapsibleSortBox
+              className="mt-4"
+              options={SORT_OPTIONS}
+              value={sortKey}
+              onChange={setSortKey}
+              countLabel={`${operatorSupplyRows.length} solicitaç${operatorSupplyRows.length === 1 ? 'ão' : 'ões'}`}
+              ariaLabel="Ordenar solicitações"
+            />
+            <ul
+              className="mt-3 m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3"
+              aria-label="Solicitações dos operadores de máquina"
+            >
+              {operatorSupplyRows.map((row) => (
+                <OperatorSupplyRequestCard
+                  key={row.id}
+                  row={row}
+                  disabled={!apiReady || busy || machinesEmpty}
+                  onSelect={() => openCreateFromOperatorSupply(row)}
+                />
+              ))}
+            </ul>
+          </>
         )}
       </div>
 

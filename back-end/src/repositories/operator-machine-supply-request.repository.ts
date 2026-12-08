@@ -14,6 +14,7 @@ export const operatorMachineSupplyRequestListInclude = {
       sectorId: true,
       assetNumber: true,
       pillar: true,
+      productionStatus: true,
       typeMachine: { select: { id: true, name: true, urlImage: true } },
       machineStreet: {
         select: { id: true, name: true, machineStreetColor: true },

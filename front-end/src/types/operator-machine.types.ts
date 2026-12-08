@@ -1,4 +1,7 @@
-import type { MachineListItem } from '@/types/machine.types';
+import type {
+  MachineListItem,
+  MachineProductionStatus,
+} from '@/types/machine.types';
 import type { ReplenishmentRequestListItem } from '@/types/replenishment-request.types';
 
 /** Resposta de `GET /operator-machine/operator-supply-requests` (Prisma → JSON). */
@@ -27,6 +30,12 @@ export interface OperatorMachineSupplyRequestListItem {
     sectorId: string;
     assetNumber?: string | null;
     pillar?: string | null;
+    productionStatus?: MachineProductionStatus;
+    machineStreet?: {
+      id: string;
+      name: string;
+      machineStreetColor: string;
+    } | null;
     typeMachine: { id: string; name: string; urlImage: string };
     tooling?: { id: string; name: string }[];
   };
@@ -66,7 +75,9 @@ export interface OperatorMachinePickupResponse {
   pickupTask: MovimentPalletTaskPickupSummary;
 }
 
-export type FinalizeMachineCycleOutcome = 'TRANSPORT_QUEUED' | 'SUPPLY_NOTIFIED';
+export type FinalizeMachineCycleOutcome =
+  | 'TRANSPORT_QUEUED'
+  | 'SUPPLY_NOTIFIED';
 
 export interface FinalizeMachineCycleResponse {
   outcome: FinalizeMachineCycleOutcome;
