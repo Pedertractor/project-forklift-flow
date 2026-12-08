@@ -128,7 +128,7 @@ export function OperatorCurrentTrajectoryDialog({
       description={`Modo assistido — atividades em aberto de ${captalizeString(operatorName)}.`}
       onClose={onClose}
       showHeaderClose
-      panelClassName="max-w-2xl"
+      panelClassName="max-w-2xl max-h-[min(92dvh,52rem)]"
       footer={
         <div className="flex justify-end">
           <Button type="button" variant="outline" onClick={onClose}>

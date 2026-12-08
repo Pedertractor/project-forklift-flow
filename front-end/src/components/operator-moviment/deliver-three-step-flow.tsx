@@ -80,18 +80,29 @@ export function DeliverFlowActivitySubtitle({
   }
 
   if (start != null || end != null) {
+    // Celular em pé: duas linhas (início + tipo da atividade; depois o fim, em
+    // largura total) para o nome da máquina não sobrepor o tipo. A partir de
+    // `sm` ou em paisagem no celular: três colunas na mesma linha.
     return (
       <div
         className={cn(
-          'mb-4 grid w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2 font-normal uppercase leading-tight tracking-wide phone-landscape:mb-1.5 phone-landscape:shrink-0 phone-landscape:gap-x-1 sm:leading-normal sm:tracking-wider',
+          'mb-4 grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 font-normal uppercase leading-tight tracking-wide phone-landscape:mb-1.5 phone-landscape:shrink-0 phone-landscape:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] phone-landscape:gap-x-1 phone-landscape:gap-y-0 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-y-0 sm:leading-normal sm:tracking-wider',
           large
             ? 'text-xs phone-landscape:text-base lg:text-base xl:text-lg'
             : 'text-[11px] phone-landscape:text-sm sm:text-xs lg:text-sm xl:text-base',
         )}
       >
-        <div className="min-w-0 justify-self-start">{start ?? null}</div>
-        <div className="shrink-0 justify-self-center px-0.5">{children}</div>
-        <div className="min-w-0 justify-self-end text-right">{end ?? null}</div>
+        <div className="col-start-1 row-start-1 min-w-0 justify-self-start">
+          {start ?? null}
+        </div>
+        <div className="col-start-2 row-start-1 shrink-0 justify-self-end px-0.5 phone-landscape:justify-self-center sm:justify-self-center">
+          {children}
+        </div>
+        {end != null ? (
+          <div className="col-span-2 row-start-2 min-w-0 justify-self-stretch phone-landscape:col-span-1 phone-landscape:col-start-3 phone-landscape:row-start-1 phone-landscape:justify-self-end phone-landscape:text-right sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:justify-self-end sm:text-right">
+            {end}
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -194,7 +205,10 @@ function DeliverFlowMachineInfo({
     <div
       className={cn(
         'inline-flex min-w-0 max-w-full flex-col gap-0.5',
-        align === 'end' ? 'items-end text-right' : 'items-start text-left',
+        align === 'end'
+          ? // Em pé no celular fica numa linha própria, alinhada à esquerda.
+            'items-start text-left phone-landscape:items-end phone-landscape:text-right sm:items-end sm:text-right'
+          : 'items-start text-left',
         HEADER_HIGHLIGHT_TEXT,
       )}
     >

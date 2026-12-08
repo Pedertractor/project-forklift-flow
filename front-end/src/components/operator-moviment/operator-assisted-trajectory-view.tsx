@@ -1,10 +1,9 @@
 import {
-  DeliverFlowActivitySubtitle,
   DeliverFlowCard,
-  DeliverFlowActivityKindLabel,
   DeliverThreeStepFlow,
   type DeliverFlowStepConfig,
 } from '@/components/operator-moviment/deliver-three-step-flow';
+import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
 import {
   expeditionAreaDetail,
   goToReceivingDetail,
@@ -12,8 +11,15 @@ import {
   receivingAreaDetail,
   type RouteFlowDetailItem,
 } from '@/components/operator-moviment/route-flow-step-details';
-import { machineLocationDetailItems } from '@/utils/machine-display';
-import { formatReplenishmentMovementCubeDisplay } from '@/constants/operator-machine-replenishment';
+import {
+  formatMachineMetaLine,
+  machineLocationDetailItems,
+} from '@/utils/machine-display';
+import {
+  formatReplenishmentMovementCubeDisplay,
+  isPrismaCubeCode,
+} from '@/constants/operator-machine-replenishment';
+import { cn } from '@/lib/utils';
 import {
   formatTaskDate,
   isCriticalPriority,
@@ -29,7 +35,16 @@ import {
   isOpenMovimentTaskStatus,
 } from '@/utils/operator-moviment-work';
 import { useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardList, Route, Timer } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  ClipboardList,
+  Road,
+  Route,
+  Timer,
+} from 'lucide-react';
 
 interface TaskRouteGroup {
   machineId: string;
@@ -269,7 +284,7 @@ function AssistedRouteActivityMeta({
   const acceptedIso = activeTask.assignedAt ?? activeTask.statusSince;
 
   return (
-    <div className="grid grid-cols-1 gap-2 border-t border-zinc-100 bg-zinc-50/60 px-5 py-3 text-xs sm:grid-cols-3 sm:px-8">
+    <div className="grid grid-cols-1 gap-2 border-t border-zinc-100 bg-zinc-50/60 px-4 py-3 text-xs sm:grid-cols-3 sm:px-5">
       <span className="flex items-center gap-1.5 text-zinc-600">
         <ClipboardList
           className="size-3.5 shrink-0 text-zinc-400"
@@ -301,6 +316,113 @@ function AssistedRouteActivityMeta({
   );
 }
 
+/** Tipo da atividade em destaque discreto (seta verde = entrega, vermelha = retirada). */
+function ActivityKindBadge({
+  kind,
+  label,
+}: {
+  kind: 'deliver' | 'pickup';
+  label: string;
+}) {
+  const Arrow = kind === 'deliver' ? ArrowUpRight : ArrowDownLeft;
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap',
+        kind === 'deliver'
+          ? 'bg-green-50 text-green-800'
+          : 'bg-red-50 text-red-800',
+      )}
+    >
+      <Arrow
+        className={cn(
+          'size-4 shrink-0 rounded-full text-zinc-900',
+          kind === 'deliver' ? 'bg-green-200' : 'bg-red-200',
+        )}
+        aria-hidden
+      />
+      {label}
+    </span>
+  );
+}
+
+/** Prisma a buscar no recebimento (só na entrega). */
+function CubeBadge({ cube }: { cube: string }) {
+  const display = formatReplenishmentMovementCubeDisplay(cube).trim();
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2 py-1">
+      <PrismaCube value={cube} className="h-6 w-auto" />
+      {isPrismaCubeCode(display) ? (
+        <span className="text-sm font-bold tracking-wide text-brand uppercase">
+          {display}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Cabeçalho do card no diálogo: máquina e local à esquerda; prisma e tipo à direita. */
+function AssistedRouteCardHeader({
+  group,
+  kind,
+  activityLabel,
+  cube,
+}: {
+  group: TaskRouteGroup;
+  kind: 'deliver' | 'pickup';
+  activityLabel: string | null;
+  cube: string | undefined;
+}) {
+  const meta = formatMachineMetaLine({
+    assetNumber: group.machineAssetNumber,
+    pillar: group.machinePillar,
+  });
+  const streetName = group.machineStreet?.name?.trim();
+  const streetColor = group.machineStreet?.machineStreetColor?.trim();
+
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-zinc-100 px-4 py-3 sm:px-5">
+      <div className="flex min-w-0 flex-[1_1_14rem] items-start gap-3">
+        <span
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand"
+          aria-hidden
+        >
+          <Route className="size-4" strokeWidth={2.25} />
+        </span>
+        <div className="min-w-0">
+          <p className="m-0 truncate text-base leading-tight font-semibold text-zinc-900">
+            {group.machineName}
+          </p>
+          {meta || streetName ? (
+            <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500">
+              {meta ? <span>{meta}</span> : null}
+              {streetName ? (
+                <span
+                  className="inline-flex items-center gap-1 font-semibold"
+                  style={streetColor ? { color: streetColor } : undefined}
+                >
+                  <Road
+                    className="size-3.5 shrink-0"
+                    strokeWidth={2.5}
+                    aria-hidden
+                  />
+                  {streetName}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {cube ? <CubeBadge cube={cube} /> : null}
+        {activityLabel ? (
+          <ActivityKindBadge kind={kind} label={activityLabel} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function AssistedRouteCard({
   group,
   allTasks,
@@ -321,11 +443,6 @@ function AssistedRouteCard({
     canCompleteMovimentPickup(group.pickupTask, operatorUserId);
   const isCombinedRoute = isCombinedRouteGroup(group, allTasks);
   const steps = buildOpenTaskSteps(group, operatorUserId, allTasks);
-  const deliverCubeDisplay = group.deliverTask?.request.movementCube
-    ? formatReplenishmentMovementCubeDisplay(
-        group.deliverTask.request.movementCube,
-      )
-    : undefined;
   const activitySubtitle = resolveFlowActivitySubtitle(
     deliverOpen,
     pickupOpen,
@@ -339,35 +456,25 @@ function AssistedRouteCard({
       : null;
 
   return (
-    <DeliverFlowCard>
-      <div className="px-5 py-4 sm:px-8">
-        {activitySubtitle ? (
-          <DeliverFlowActivitySubtitle
-            typography="large"
-            cube={deliverOpen ? deliverCubeDisplay : undefined}
-            machine={{
-              machineName: group.machineName,
-              assetNumber: group.machineAssetNumber,
-              pillar: group.machinePillar,
-              machineStreet: group.machineStreet,
-            }}
-          >
-            <DeliverFlowActivityKindLabel
-              kind={deliverOpen ? 'deliver' : 'pickup'}
-            >
-              {activitySubtitle}
-            </DeliverFlowActivityKindLabel>
-          </DeliverFlowActivitySubtitle>
-        ) : null}
-        <DeliverThreeStepFlow steps={steps} />
+    <DeliverFlowCard className="shadow-sm">
+      <AssistedRouteCardHeader
+        group={group}
+        kind={deliverOpen ? 'deliver' : 'pickup'}
+        activityLabel={activitySubtitle}
+        cube={deliverOpen ? group.deliverTask?.request.movementCube : undefined}
+      />
+      {isCritical ? (
+        <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-50 px-4 py-2 text-xs font-medium text-amber-900 sm:px-5">
+          <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+          Tarefa crítica em andamento
+        </div>
+      ) : null}
+      <div className="px-3 py-4 sm:px-5">
+        {/* Lista dentro de diálogo: em paisagem no celular não ocupa a tela toda. */}
+        <DeliverThreeStepFlow steps={steps} landscapeFillHeight={false} />
       </div>
       {activeTask ? (
         <AssistedRouteActivityMeta activeTask={activeTask} />
-      ) : null}
-      {isCritical ? (
-        <div className="border-t border-zinc-100 bg-zinc-50/80 px-5 py-3 text-center text-xs font-medium text-amber-900">
-          Tarefa crítica em andamento
-        </div>
       ) : null}
     </DeliverFlowCard>
   );
@@ -406,16 +513,7 @@ export function OperatorAssistedTrajectoryView({
   return (
     <ul className="m-0 flex list-none flex-col gap-4 p-0">
       {groups.map((group) => (
-        <li key={group.machineId} className="flex flex-col gap-2">
-          <p className="m-0 flex items-center gap-2 text-sm font-semibold text-zinc-900">
-            <span
-              className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand"
-              aria-hidden
-            >
-              <Route className="size-3.5" strokeWidth={2.25} />
-            </span>
-            <span className="truncate">{group.machineName}</span>
-          </p>
+        <li key={group.machineId}>
           <AssistedRouteCard
             group={group}
             allTasks={tasks}
