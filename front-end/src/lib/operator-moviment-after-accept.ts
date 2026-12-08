@@ -46,19 +46,15 @@ export function completeOperatorTaskAccept(
     upsertOperatorMyTasksCache(queryClient, acceptedTasks);
   }
   void navigate(OPERATOR_MOVIMENT_MY_TASKS_PATH);
+  // «Minhas tarefas» já vem do POST e é revalidada ao abrir a tela
+  // (`refetchOnMount: 'always'`) e pelo evento WS do próprio aceite; invalidar
+  // aqui só duplicaria requisições. As filas ficam marcadas como desatualizadas.
   void queryClient.invalidateQueries({
     queryKey: ['operator-moviment', 'trip-suggestions'],
   });
   void queryClient.invalidateQueries({
     queryKey: ['operator-moviment', 'replenishment-queue'],
   });
-  void queryClient.invalidateQueries({
-    queryKey: [...OPERATOR_MY_TASKS_QUERY_KEY],
-  });
-  void queryClient.invalidateQueries({
-    queryKey: ['operator-moviment', 'my-pallet'],
-  });
-  void queryClient.invalidateQueries({ queryKey: ['operator-machine'] });
 }
 
 /**

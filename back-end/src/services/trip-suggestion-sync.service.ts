@@ -2,6 +2,7 @@ import { IsOperating, MachineTaskStatus, TypeMovimentPallet } from "../generated
 import { prisma } from "../lib/prisma.js";
 import { pickupTaskRepository } from "../repositories/pickup-task.repository.js";
 import { movimentPalletTripSuggestionRepository } from "../repositories/moviment-pallet-trip-suggestion.repository.js";
+import { createCoalescedRunner } from "../utils/coalesced-runner.js";
 
 /**
  * Sincroniza a sugestão de viagem (entrega + retirada) da máquina a partir do
@@ -142,7 +143,27 @@ export async function expireOpenTripSuggestionsUnpreparedForSector(
   );
 }
 
-export async function syncOpenTripSuggestionsForSector(
+const runSectorSyncCoalesced = createCoalescedRunner();
+
+/**
+ * Reconcilia as sugestões abertas do setor (chamada a cada leitura das filas do
+ * transporte). Cada evento faz todas as telas do setor lerem ao mesmo tempo;
+ * sem coalescer, a mesma sincronização (com escritas) rodava N vezes em
+ * paralelo. Quem chega com uma execução em andamento espera UMA próxima
+ * execução compartilhada, iniciada depois dela — ou seja, depois do pedido de
+ * quem chegou: ninguém lê estado anterior à própria requisição.
+ */
+export function syncOpenTripSuggestionsForSector(
+  sectorId: string,
+  types: TypeMovimentPallet[],
+): Promise<void> {
+  return runSectorSyncCoalesced(
+    `${sectorId}|${[...types].sort().join(",")}`,
+    () => runOpenTripSuggestionsSyncForSector(sectorId, types),
+  );
+}
+
+async function runOpenTripSuggestionsSyncForSector(
   sectorId: string,
   types: TypeMovimentPallet[],
 ) {

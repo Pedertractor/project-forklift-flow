@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { OPERATOR_MOVIMENT_TASKS_QUEUE_PATH } from '@/constants/operator-moviment-routes';
 import { ENV } from '@/constants/env';
-import { isQueryCancellationError } from '@/lib/query-errors';
+import { OPERATOR_MY_TASKS_QUERY_KEY } from '@/lib/operator-moviment-after-accept';
 import { toastApiError } from '@/lib/toast-helpers';
 import { toast } from '@/lib/toast';
 import {
@@ -48,42 +48,6 @@ export function useOperatorMovimentTasksPage() {
     refetchOnMount: 'always',
   });
 
-  const afterTaskComplete = useCallback(async () => {
-    // Evita invalidate + fetchQuery: o WS invalida ao mesmo tempo e gera CancelledError.
-    await Promise.all([
-      queryClient.refetchQueries({
-        queryKey: ['operator-moviment', 'my-tasks'],
-        exact: true,
-      }),
-      queryClient.refetchQueries({
-        queryKey: ['operator-moviment', 'my-pallet'],
-        exact: true,
-      }),
-    ]);
-
-    let tasks = queryClient.getQueryData<
-      Awaited<ReturnType<typeof fetchOperatorMyTasks>>
-    >(['operator-moviment', 'my-tasks']);
-    if (tasks === undefined) {
-      try {
-        tasks = await queryClient.fetchQuery({
-          queryKey: ['operator-moviment', 'my-tasks'],
-          queryFn: fetchOperatorMyTasks,
-        });
-      } catch (error) {
-        if (!isQueryCancellationError(error)) throw error;
-        tasks =
-          queryClient.getQueryData<
-            Awaited<ReturnType<typeof fetchOperatorMyTasks>>
-          >(['operator-moviment', 'my-tasks']) ?? [];
-      }
-    }
-
-    const operatorId = useAuthStore.getState().user?.id ?? null;
-    const myTasks = filterTasksForMyOperator(tasks ?? [], operatorId);
-    return hasCompletableMovimentWorkForOperator(myTasks, operatorId);
-  }, [queryClient]);
-
   const goToAvailableTasks = useCallback(() => {
     navigate(OPERATOR_MOVIMENT_TASKS_QUEUE_PATH, {
       state: { fromTaskCompletion: true },
@@ -91,35 +55,35 @@ export function useOperatorMovimentTasksPage() {
     });
   }, [navigate]);
 
+  /**
+   * Libera o botão assim que o POST confirma: marca a tarefa como concluída no
+   * cache e decide a navegação com ele. A lista é revalidada em segundo plano
+   * (sem cancelar o refetch que o evento WS da conclusão já disparou).
+   */
   const handleTaskCompleteSuccess = useCallback(
-    async (successMessage: string) => {
-      try {
-        const stillHasWork = await afterTaskComplete();
-        toast.success(successMessage);
-        setCompletingFlow(null);
-        if (!stillHasWork) {
-          goToAvailableTasks();
-        }
-      } catch (error) {
-        if (!isQueryCancellationError(error)) {
-          setCompletingFlow(null);
-          throw error;
-        }
-        toast.success(successMessage);
-        setCompletingFlow(null);
-        const operatorId = useAuthStore.getState().user?.id ?? null;
-        const cached = filterTasksForMyOperator(
-          queryClient.getQueryData<
-            Awaited<ReturnType<typeof fetchOperatorMyTasks>>
-          >(['operator-moviment', 'my-tasks']) ?? [],
-          operatorId,
-        );
-        if (!hasCompletableMovimentWorkForOperator(cached, operatorId)) {
-          goToAvailableTasks();
-        }
+    (taskId: string, successMessage: string) => {
+      const tasks =
+        queryClient.setQueryData<
+          Awaited<ReturnType<typeof fetchOperatorMyTasks>>
+        >([...OPERATOR_MY_TASKS_QUERY_KEY], (prev) =>
+          prev?.map((task) =>
+            task.id === taskId ? { ...task, status: 'COMPLETED' } : task,
+          ),
+        ) ?? [];
+      void queryClient.invalidateQueries(
+        { queryKey: [...OPERATOR_MY_TASKS_QUERY_KEY] },
+        { cancelRefetch: false },
+      );
+
+      toast.success(successMessage);
+      setCompletingFlow(null);
+      const operatorId = useAuthStore.getState().user?.id ?? null;
+      const mine = filterTasksForMyOperator(tasks, operatorId);
+      if (!hasCompletableMovimentWorkForOperator(mine, operatorId)) {
+        goToAvailableTasks();
       }
     },
-    [afterTaskComplete, goToAvailableTasks, queryClient],
+    [goToAvailableTasks, queryClient],
   );
 
   const completeDeliverMut = useMutation({
@@ -127,8 +91,8 @@ export function useOperatorMovimentTasksPage() {
     onMutate: () => {
       setCompletingFlow('deliver');
     },
-    onSuccess: async () => {
-      await handleTaskCompleteSuccess('Entrega na máquina registrada.');
+    onSuccess: (_data, taskId) => {
+      handleTaskCompleteSuccess(taskId, 'Entrega na máquina registrada.');
     },
     onError: (error) => {
       setCompletingFlow(null);
@@ -141,8 +105,8 @@ export function useOperatorMovimentTasksPage() {
     onMutate: () => {
       setCompletingFlow('pickup');
     },
-    onSuccess: async () => {
-      await handleTaskCompleteSuccess('Retirada para expedição registrada.');
+    onSuccess: (_data, taskId) => {
+      handleTaskCompleteSuccess(taskId, 'Retirada para expedição registrada.');
     },
     onError: (error) => {
       setCompletingFlow(null);

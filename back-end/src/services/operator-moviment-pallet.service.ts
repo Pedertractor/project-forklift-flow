@@ -1066,6 +1066,22 @@ export async function completeDeliverTaskToMachine(
   });
 
   if (updated.machine) {
+    // Entrega concluída: a máquina volta a produzir, então retorna para TRABALHANDO.
+    // Grava tudo antes de avisar: os refetches que o WS dispara nas outras telas
+    // não disputam o servidor com o resto desta requisição e já leem o estado final.
+    const machineAfter =
+      updated.machine.productionStatus !== MachineProductionStatus.TRABALHANDO
+        ? await machineRepository.update(updated.machine.id, {
+            productionStatus: MachineProductionStatus.TRABALHANDO,
+          })
+        : null;
+    if (machineAfter) {
+      await syncDeliveryTransportReadyForMachine(
+        machineAfter.id,
+        machineAfter.productionStatus,
+      );
+    }
+
     operatorMovimentPalletWsNotifyDeliveryTaskChange({
       id: updated.id,
       status: updated.status,
@@ -1073,18 +1089,7 @@ export async function completeDeliverTaskToMachine(
       preparedAt: updated.preparedAt,
       machine: updated.machine,
     });
-
-    // Entrega concluída: a máquina volta a produzir, então retorna para TRABALHANDO.
-    if (
-      updated.machine.productionStatus !== MachineProductionStatus.TRABALHANDO
-    ) {
-      const machineAfter = await machineRepository.update(updated.machine.id, {
-        productionStatus: MachineProductionStatus.TRABALHANDO,
-      });
-      await syncDeliveryTransportReadyForMachine(
-        machineAfter.id,
-        machineAfter.productionStatus,
-      );
+    if (machineAfter) {
       operatorMovimentPalletWsBroadcastMachineProductionStatusUpdated({
         machineId: machineAfter.id,
         sectorId: machineAfter.sectorId,

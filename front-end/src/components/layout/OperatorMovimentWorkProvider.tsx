@@ -18,6 +18,7 @@ import {
 } from '@/constants/operator-moviment-routes';
 import { ENV } from '@/constants/env';
 import { resyncRealtimeOperatorQueries } from '@/lib/network-resync';
+import { OPERATOR_MY_TASKS_QUERY_KEY } from '@/lib/operator-moviment-after-accept';
 import {
   parseOperatorMovimentWsMessage,
   resolveOperatorMovimentWsUrl,
@@ -151,6 +152,12 @@ export function OperatorMovimentWorkProvider({
     typeof setTimeout
   > | null>(null);
   const supplyReplenishmentInvalidateTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+  const myTasksInvalidateTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+  const machineCadastroInvalidateTimerRef = useRef<ReturnType<
     typeof setTimeout
   > | null>(null);
   const isMovimentOperator = isMovimentOperatorRole(user?.role);
@@ -373,9 +380,9 @@ export function OperatorMovimentWorkProvider({
         (event.type === 'pickup_task_updated' ||
           event.type === 'trip_suggestions_updated')
       ) {
-        void queryClient.invalidateQueries({
-          queryKey: ['operational-dashboard-tv-monitor'],
-        });
+        // Mesmo lote com debounce (inclui o monitor TV): a rajada de eventos de
+        // uma ação vira um único refetch, não um por evento.
+        scheduleSupplyReplenishmentInvalidate();
       }
 
       if (shouldInvalidateMachineToolings(event) && 'machineId' in event) {
@@ -427,16 +434,12 @@ export function OperatorMovimentWorkProvider({
           );
         }
         if (shouldInvalidateMyMovimentTasks(event)) {
-          void queryClient.invalidateQueries({
-            queryKey: ['operator-moviment', 'my-tasks'],
-          });
-          void queryClient.invalidateQueries({
-            queryKey: ['operator-moviment', 'my-pallet'],
-          });
-          void queryClient.refetchQueries({
-            queryKey: ['operator-moviment', 'my-tasks'],
-            type: 'active',
-          });
+          // Uma ação gera 2–3 eventos em rajada: agrupa num único refetch.
+          // `my-pallet` (equipamento vinculado) não muda com eventos de tarefa.
+          scheduleDebouncedInvalidate(
+            myTasksInvalidateTimerRef,
+            OPERATOR_MY_TASKS_QUERY_KEY,
+          );
         }
       } else if (isMachineOperator) {
         if (
@@ -456,7 +459,18 @@ export function OperatorMovimentWorkProvider({
           refetchOperatorMachineTasks(queryClient);
         }
       } else if (isMachineCadastro) {
-        void refreshRealtimeData();
+        // Só eventos de máquina (operador vinculado, status, ferramental) chegam
+        // aqui: atualiza as telas de máquina, não todas as consultas abertas.
+        // Status das máquinas e monitor TV já vêm no lote do abastecimento
+        // (todo perfil de cadastro também é de abastecimento).
+        if (machineCadastroInvalidateTimerRef.current) {
+          clearTimeout(machineCadastroInvalidateTimerRef.current);
+        }
+        machineCadastroInvalidateTimerRef.current = setTimeout(() => {
+          machineCadastroInvalidateTimerRef.current = null;
+          void queryClient.invalidateQueries({ queryKey: ['machines'] });
+          void queryClient.invalidateQueries({ queryKey: ['operator-machine'] });
+        }, WS_INVALIDATE_DEBOUNCE_MS);
       }
 
       if (
@@ -481,7 +495,6 @@ export function OperatorMovimentWorkProvider({
       isMovimentOperator,
       isSupplyReplenishment,
       queryClient,
-      refreshRealtimeData,
       scheduleDebouncedInvalidate,
       scheduleSupplyReplenishmentInvalidate,
       resolveBoundMachineId,
@@ -597,6 +610,14 @@ export function OperatorMovimentWorkProvider({
       if (supplyReplenishmentInvalidateTimerRef.current) {
         clearTimeout(supplyReplenishmentInvalidateTimerRef.current);
         supplyReplenishmentInvalidateTimerRef.current = null;
+      }
+      if (myTasksInvalidateTimerRef.current) {
+        clearTimeout(myTasksInvalidateTimerRef.current);
+        myTasksInvalidateTimerRef.current = null;
+      }
+      if (machineCadastroInvalidateTimerRef.current) {
+        clearTimeout(machineCadastroInvalidateTimerRef.current);
+        machineCadastroInvalidateTimerRef.current = null;
       }
       wsRef.current?.close();
       wsRef.current = null;
