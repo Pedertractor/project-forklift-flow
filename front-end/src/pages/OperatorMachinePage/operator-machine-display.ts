@@ -269,6 +269,38 @@ function isTransportActiveStatus(status: string | undefined): boolean {
   return status === 'ASSIGNED' || status === 'IN_PROGRESS';
 }
 
+type TransportTaskTimes = { assignedAt?: string | null; status?: string };
+
+/**
+ * Tarefas que o empilhadeirista / follow-up executa dentro do card: a entrega
+ * avulsa; a retirada (e a entrega do par, se vinculada); ou a entrega gerada
+ * pela solicitação ao abastecimento.
+ */
+function rowTransportTasks(
+  row: OperatorMachineTaskListRow,
+  deliveryTasks: DeliveryTaskListItem[],
+  pickupTasks: PickupTaskListItem[],
+  supplyRequests: OperatorMachineSupplyRequestListItem[],
+): TransportTaskTimes[] {
+  if (row.kind === 'DELIVERY') {
+    const delivery = deliveryTasks.find((t) => t.id === row.id);
+    return delivery ? [delivery] : [];
+  }
+  if (row.kind === 'PICKUP') {
+    const pickup = pickupTasks.find((t) => t.id === row.id);
+    if (!pickup) return [];
+    const delivery = row.linkedToReplenishmentFlow
+      ? findDeliveryForPickup(pickup, supplyRequests, deliveryTasks)
+      : null;
+    return delivery ? [pickup, delivery] : [pickup];
+  }
+  const supply = supplyRequests.find((s) => s.id === row.id);
+  const delivery = supply
+    ? findDeliveryForSupplyRequest(deliveryTasks, supply)
+    : null;
+  return delivery ? [delivery] : [];
+}
+
 /**
  * Fluxo já acatado por empilhadeirista / follow-up (há aceite ou status em curso).
  */
@@ -278,29 +310,14 @@ export function operatorMachineRowIsAccepted(
   pickupTasks: PickupTaskListItem[],
   supplyRequests: OperatorMachineSupplyRequestListItem[],
 ): boolean {
-  if (row.kind === 'DELIVERY') {
-    const delivery = deliveryTasks.find((t) => t.id === row.id);
-    return Boolean(
-      delivery?.assignedAt || isTransportActiveStatus(delivery?.status),
-    );
-  }
-  if (row.kind === 'PICKUP') {
-    const pickup = pickupTasks.find((t) => t.id === row.id);
-    if (pickup?.assignedAt || isTransportActiveStatus(pickup?.status)) {
-      return true;
-    }
-    if (row.linkedToReplenishmentFlow && pickup) {
-      const delivery = findDeliveryForPickup(
-        pickup,
-        supplyRequests,
-        deliveryTasks,
-      );
-      return Boolean(
-        delivery?.assignedAt || isTransportActiveStatus(delivery?.status),
-      );
-    }
-  }
-  return false;
+  return rowTransportTasks(
+    row,
+    deliveryTasks,
+    pickupTasks,
+    supplyRequests,
+  ).some(
+    (task) => Boolean(task.assignedAt) || isTransportActiveStatus(task.status),
+  );
 }
 
 /**
@@ -342,8 +359,9 @@ export function operatorMachineRowTimerStartIso(
 
 /**
  * Instante usado para ordenar o card na fila:
- * - se já houve aceite (`assignedAt`), usa o mais antigo entre as tarefas do fluxo;
- * - senão, usa a data da solicitação.
+ * - se já houve aceite (`assignedAt`), o aceite mais antigo do fluxo;
+ * - senão, o início do fluxo (pedido mais antigo do continuum — mesmo início
+ *   do cronômetro do card).
  */
 export function operatorMachineRowSortTime(
   row: OperatorMachineTaskListRow,
@@ -351,32 +369,29 @@ export function operatorMachineRowSortTime(
   pickupTasks: PickupTaskListItem[],
   supplyRequests: OperatorMachineSupplyRequestListItem[],
 ): number {
-  const created = new Date(row.createdAt).getTime();
-  const assignedTimes: number[] = [];
-
-  const pushAssigned = (iso: string | null | undefined) => {
-    if (!iso) return;
-    const t = new Date(iso).getTime();
-    if (Number.isFinite(t)) assignedTimes.push(t);
-  };
-
-  if (row.kind === 'DELIVERY') {
-    pushAssigned(deliveryTasks.find((t) => t.id === row.id)?.assignedAt);
-  } else if (row.kind === 'PICKUP') {
-    const pickup = pickupTasks.find((t) => t.id === row.id);
-    pushAssigned(pickup?.assignedAt);
-    if (row.linkedToReplenishmentFlow && pickup) {
-      pushAssigned(
-        findDeliveryForPickup(pickup, supplyRequests, deliveryTasks)
-          ?.assignedAt,
-      );
-    }
-  }
+  const assignedTimes = rowTransportTasks(
+    row,
+    deliveryTasks,
+    pickupTasks,
+    supplyRequests,
+  )
+    .map((task) =>
+      task.assignedAt ? new Date(task.assignedAt).getTime() : NaN,
+    )
+    .filter((t) => Number.isFinite(t));
 
   if (assignedTimes.length > 0) {
     return Math.min(...assignedTimes);
   }
-  return Number.isFinite(created) ? created : 0;
+  const started = new Date(
+    operatorMachineRowTimerStartIso(
+      row,
+      deliveryTasks,
+      pickupTasks,
+      supplyRequests,
+    ),
+  ).getTime();
+  return Number.isFinite(started) ? started : 0;
 }
 
 export function compareOperatorMachineRows(

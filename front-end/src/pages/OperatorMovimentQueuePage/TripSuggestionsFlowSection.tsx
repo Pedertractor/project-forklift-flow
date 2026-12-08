@@ -37,6 +37,8 @@ import {
 
 import { ArrowDownLeft, ArrowUpRight, Check, Loader2 } from 'lucide-react';
 import AccordionLoader from '@/components/accordionLoader/accordion-loader';
+import { cn } from '@/lib/utils';
+import { PresenceList } from '@/components/motion/PresenceList';
 
 function resolveMovementCubeDisplay(
   deliverTask: OperatorPickupTaskQueueItem | null | undefined,
@@ -359,7 +361,10 @@ function CombinedRouteCard({
 
   return (
     <DeliverFlowCard
-      className={row.deferRecommended ? 'ring-2 ring-amber-300/80' : undefined}
+      className={cn(
+        'animate-activity-card-enter',
+        row.deferRecommended && 'ring-2 ring-amber-300/80',
+      )}
       deferBanner={
         row.deferRecommended ? (
           <DeliverFlowDeferBanner>
@@ -424,7 +429,10 @@ function StandaloneDeliverRouteCard({
 
   return (
     <DeliverFlowCard
-      className={row.deferRecommended ? 'ring-2 ring-amber-300/80' : undefined}
+      className={cn(
+        'animate-activity-card-enter',
+        row.deferRecommended && 'ring-2 ring-amber-300/80',
+      )}
       deferBanner={
         row.deferRecommended ? (
           <DeliverFlowDeferBanner>
@@ -490,7 +498,10 @@ function StandalonePickupRouteCard({
 
   return (
     <DeliverFlowCard
-      className={row.deferRecommended ? 'ring-2 ring-amber-300/80' : undefined}
+      className={cn(
+        'animate-activity-card-enter',
+        row.deferRecommended && 'ring-2 ring-amber-300/80',
+      )}
       deferBanner={
         row.deferRecommended ? (
           <DeliverFlowDeferBanner>
@@ -524,6 +535,18 @@ function StandalonePickupRouteCard({
   );
 }
 
+/** Chave estável do card (mesmo trabalho = mesma chave entre refetches). */
+function mainTripQueueItemKey(item: MainTripQueueItem): string {
+  if (item.displayKind === 'combined') {
+    return item.combined.tripSuggestion.id;
+  }
+  if (item.displayKind === 'deliver') {
+    const row = item.deliver;
+    return `deliver-${row.machine.id}-${row.deliverTask?.id ?? `pool:${row.requestId}`}`;
+  }
+  return `pickup-${item.pickup.pickupTask.id}`;
+}
+
 function renderMainTripQueueItem(
   item: MainTripQueueItem,
   options: {
@@ -552,7 +575,6 @@ function renderMainTripQueueItem(
     const row = item.combined;
     return (
       <CombinedRouteCard
-        key={row.tripSuggestion.id}
         row={row}
         bound={bound}
         busy={busy}
@@ -567,7 +589,6 @@ function renderMainTripQueueItem(
     const acceptKey = row.deliverTask?.id ?? `pool:${row.requestId}`;
     return (
       <StandaloneDeliverRouteCard
-        key={`deliver-${row.machine.id}-${acceptKey}`}
         row={row}
         bound={bound}
         busy={busy}
@@ -581,7 +602,6 @@ function renderMainTripQueueItem(
   const taskId = row.pickupTask.id;
   return (
     <StandalonePickupRouteCard
-      key={`pickup-${taskId}`}
       row={row}
       bound={bound}
       busy={busy}
@@ -699,33 +719,39 @@ export function TripSuggestionsFlowSection({
   );
   const topSuggestion = pickTopMainTripQueueItem(mainQueue);
 
-  if (!topSuggestion) {
-    return null;
-  }
-
+  // A seção só existe enquanto houver card (inclusive o que está saindo).
   return (
-    <section
-      className="mt-4 min-w-0 space-y-3 phone-landscape:mt-0 phone-landscape:flex phone-landscape:min-h-0 phone-landscape:flex-1 phone-landscape:flex-col phone-landscape:space-y-0 md:mt-8 md:space-y-4"
-      aria-labelledby="trip-suggestions-heading"
-    >
-      {!bound ? (
-        <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-700 md:px-4 md:py-3">
-          Vincule-se a um equipamento para aceitar uma sugestão de rota.
-        </p>
-      ) : null}
+    <PresenceList
+      items={topSuggestion ? [topSuggestion] : []}
+      getKey={mainTripQueueItemKey}
+      container={(children) => (
+        <section
+          className="mt-4 min-w-0 space-y-3 phone-landscape:mt-0 phone-landscape:flex phone-landscape:min-h-0 phone-landscape:flex-1 phone-landscape:flex-col phone-landscape:space-y-0 md:mt-8 md:space-y-4"
+          aria-labelledby="trip-suggestions-heading"
+        >
+          {!bound ? (
+            <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-sm text-zinc-700 md:px-4 md:py-3">
+              Vincule-se a um equipamento para aceitar uma sugestão de rota.
+            </p>
+          ) : null}
 
-      <div className="flex min-w-0 flex-col gap-4 phone-landscape:min-h-0 phone-landscape:flex-1 md:gap-5">
-        {renderMainTripQueueItem(topSuggestion, {
+          <div className="flex min-w-0 flex-col gap-4 phone-landscape:min-h-0 phone-landscape:flex-1 md:gap-5">
+            {children}
+          </div>
+        </section>
+      )}
+      renderItem={(item, { leaving }) =>
+        renderMainTripQueueItem(item, {
           bound,
-          busy,
+          busy: busy || leaving,
           pendingTripSuggestionId,
           pendingStandalonePickupTaskId,
           pendingStandaloneDeliverKey,
           onAcceptTrip,
           onAcceptStandalonePickup,
           onAcceptStandaloneDeliver,
-        })}
-      </div>
-    </section>
+        })
+      }
+    />
   );
 }

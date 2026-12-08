@@ -426,9 +426,8 @@ export function supplyFlowHeadline(
   return '';
 }
 
-/** Aviso ao abastecimento (somente abastecimento). */
+/** Solicitação ao abastecimento (somente abastecimento): começa na montagem. */
 export const SUPPLY_ONLY_FLOW_STEPS = [
-  { key: 'notice', title: 'Aviso ao abastecimento' },
   { key: 'assembly', title: 'Montagem do pallet' },
   { key: 'release', title: 'Aguardando liberação' },
   { key: 'awaiting', title: 'Aguardando transporte' },
@@ -511,18 +510,18 @@ function supplyOnlyPhaseStatuses(
 ): FlowStepStatus[] {
   if (!supply || supply.status !== 'OPEN') {
     if (!delivery) {
-      return ['pending', 'pending', 'pending', 'pending', 'pending', 'pending'];
+      return ['pending', 'pending', 'pending', 'pending', 'pending'];
     }
     const [, prepare, release, awaiting, onTheWay, deliver] =
       replenishmentDeliveryPhaseStatuses(null, delivery);
-    return ['done', prepare, release, awaiting, onTheWay, deliver];
+    return [prepare, release, awaiting, onTheWay, deliver];
   }
   if (!delivery) {
-    return ['done', 'active', 'pending', 'pending', 'pending', 'pending'];
+    return ['active', 'pending', 'pending', 'pending', 'pending'];
   }
   const [, prepare, release, awaiting, onTheWay, deliver] =
     replenishmentDeliveryPhaseStatuses(supply, delivery);
-  return ['done', prepare, release, awaiting, onTheWay, deliver];
+  return [prepare, release, awaiting, onTheWay, deliver];
 }
 
 /**

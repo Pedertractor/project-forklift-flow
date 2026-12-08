@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Forklift, Package } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Forklift } from 'lucide-react';
 import { HorizontalActivityStepper } from '@/components/activity/HorizontalActivityStepper';
 import {
   deliveryFlowStepTimings,
@@ -46,6 +46,7 @@ import {
 } from './operator-machine-flow';
 import AccordionLoader from '@/components/accordionLoader/accordion-loader';
 import { EmptyStateMessage } from '@/components/empty-state-message/empty-state-message';
+import { PresenceList } from '@/components/motion/PresenceList';
 
 /** Cronômetro desde a solicitação (atualiza a cada segundo). */
 function FlowRequestTimer({
@@ -105,14 +106,6 @@ function TaskKindIcon({
       </span>
     );
   }
-  if (kind === 'DELIVERY') {
-    return (
-      <ArrowUpRight
-        className={cn('size-4 shrink-0 rounded-full bg-green-200', arrowTone)}
-        aria-hidden
-      />
-    );
-  }
   if (kind === 'PICKUP') {
     return (
       <ArrowDownLeft
@@ -121,7 +114,13 @@ function TaskKindIcon({
       />
     );
   }
-  return <Package className="size-4 shrink-0 text-sky-400" aria-hidden />;
+  // Entrega e solicitação ao abastecimento: pallet chegando na máquina.
+  return (
+    <ArrowUpRight
+      className={cn('size-4 shrink-0 rounded-full bg-green-200', arrowTone)}
+      aria-hidden
+    />
+  );
 }
 
 function flowCardTitle(
@@ -237,24 +236,35 @@ export function OperatorMachineTasksList({
     );
   }
 
-  if (rows.length === 0) {
-    return <EmptyStateMessage title={emptyTitle} />;
-  }
-
   return (
-    <div
-      className={
-        className ?? (compact ? 'flex flex-col gap-2' : 'flex flex-col gap-4')
-      }
-    >
-      {rows.map((row) => (
+    <PresenceList
+      // Cada item guarda as listas do momento: o card que está saindo continua
+      // mostrando os dados que tinha, mesmo depois de a tarefa sumir da API.
+      items={rows.map((row) => ({
+        row,
+        deliveryTasks,
+        pickupTasks,
+        supplyRequests,
+      }))}
+      getKey={({ row }) => `${row.kind}-${row.id}`}
+      empty={<EmptyStateMessage title={emptyTitle} />}
+      container={(children) => (
+        <div
+          className={
+            className ??
+            (compact ? 'flex flex-col gap-2' : 'flex flex-col gap-4')
+          }
+        >
+          {children}
+        </div>
+      )}
+      renderItem={(item, { leaving }) => (
         <RequestFlowCard
-          key={`${row.kind}-${row.id}`}
-          row={row}
-          deliveryTasks={deliveryTasks}
-          pickupTasks={pickupTasks}
-          supplyRequests={supplyRequests}
-          busy={busy}
+          row={item.row}
+          deliveryTasks={item.deliveryTasks}
+          pickupTasks={item.pickupTasks}
+          supplyRequests={item.supplyRequests}
+          busy={busy || leaving}
           cancelPickupPendingId={cancelPickupPendingId}
           onRequestCancelPickup={onRequestCancelPickup}
           cancelSupplyPendingId={cancelSupplyPendingId}
@@ -264,8 +274,8 @@ export function OperatorMachineTasksList({
           dark={dark}
           showStepTimers={showStepTimers}
         />
-      ))}
-    </div>
+      )}
+    />
   );
 }
 
@@ -675,7 +685,8 @@ function RequestFlowCard({
   return (
     <Card
       className={cn(
-        'flex flex-col p-0 shadow-sm',
+        // Surge animado ao aparecer (nova solicitação / novo fluxo na TV).
+        'animate-activity-card-enter flex flex-col p-0 shadow-sm',
         dark
           ? 'border border-zinc-700/80 bg-zinc-900/80'
           : 'border border-zinc-200 bg-white',

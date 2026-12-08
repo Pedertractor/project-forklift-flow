@@ -37,7 +37,7 @@ export function pickupFlowStepTimings(task: PickupTaskListItem): StepTiming[] {
   ];
 }
 
-/** Aviso → Montagem → Aguardando liberação → Aguardando transporte → A caminho → Entrega. */
+/** Montagem → Aguardando liberação → Aguardando transporte → A caminho → Entrega. */
 export function supplyOnlyFlowStepTimings(
   supply: OperatorMachineSupplyRequestListItem,
   delivery: DeliveryTaskListItem | null,
@@ -46,7 +46,6 @@ export function supplyOnlyFlowStepTimings(
   const readyAt =
     delivery?.transportReadyAt ?? supply.deliveryTask?.transportReadyAt ?? null;
   return [
-    null,
     span(supply.createdAt, preparedAt),
     span(preparedAt, readyAt),
     span(readyAt, delivery?.assignedAt),

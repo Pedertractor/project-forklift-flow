@@ -26,6 +26,7 @@ import type {
 import { isCriticalPriority } from '@/utils/operator-moviment-display';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, Check } from 'lucide-react';
+import { PresenceList } from '@/components/motion/PresenceList';
 
 function formatSuggestionRequestedAt(iso: string): string {
   const date = new Date(iso);
@@ -195,7 +196,7 @@ function ManualDeliverCard({
   const cube = formatReplenishmentMovementCubeDisplay(row.movementCube);
 
   return (
-    <DeliverFlowCard className="phone-landscape:flex-none phone-landscape:shrink-0">
+    <DeliverFlowCard className="animate-activity-card-enter phone-landscape:flex-none phone-landscape:shrink-0">
       <SuggestionFlowCardBody
         activityLabel="Entrega"
         steps={buildManualDeliverSteps(row)}
@@ -234,7 +235,7 @@ function ManualPickupCard({
   const isCritical = isCriticalPriority(req.priorityLevel);
 
   return (
-    <DeliverFlowCard className="phone-landscape:flex-none phone-landscape:shrink-0">
+    <DeliverFlowCard className="animate-activity-card-enter phone-landscape:flex-none phone-landscape:shrink-0">
       <SuggestionFlowCardBody
         activityLabel="Retirada"
         steps={buildManualPickupSteps(task)}
@@ -329,40 +330,44 @@ export function OperatorMovimentManualQueueSection({
     <div className="grid gap-4 phone-landscape:min-h-0 phone-landscape:flex-1 phone-landscape:grid-cols-2 phone-landscape:gap-2 phone-landscape:overflow-hidden lg:grid-cols-2 lg:gap-5">
       <div className="flex min-w-0 flex-col gap-4 phone-landscape:min-h-0 phone-landscape:gap-2 phone-landscape:overflow-y-auto md:gap-5">
         <ManualQueueColumnHeading variant="deliver" />
-        {deliverRows.length === 0 ? (
-          <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-6 text-center text-sm text-zinc-600 md:px-4">
-            Nenhuma solicitação disponível no momento.
-          </p>
-        ) : (
-          deliverRows.map((row) => (
+        <PresenceList
+          items={deliverRows}
+          getKey={(row) => row.id}
+          empty={
+            <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-6 text-center text-sm text-zinc-600 md:px-4">
+              Nenhuma solicitação disponível no momento.
+            </p>
+          }
+          renderItem={(row, { leaving }) => (
             <ManualDeliverCard
-              key={row.id}
               row={row}
-              busy={busy}
+              busy={busy || leaving}
               isAccepting={pendingReplenishmentRequestId === row.id}
               onAccept={onAcceptReplenishment}
             />
-          ))
-        )}
+          )}
+        />
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 phone-landscape:min-h-0 phone-landscape:gap-2 phone-landscape:overflow-y-auto md:gap-5">
         <ManualQueueColumnHeading variant="pickup" />
-        {pickupRows.length === 0 ? (
-          <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-6 text-center text-sm text-zinc-600 md:px-4">
-            Nenhuma retirada disponível no momento.
-          </p>
-        ) : (
-          pickupRows.map((task) => (
+        <PresenceList
+          items={pickupRows}
+          getKey={(task) => task.id}
+          empty={
+            <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-6 text-center text-sm text-zinc-600 md:px-4">
+              Nenhuma retirada disponível no momento.
+            </p>
+          }
+          renderItem={(task, { leaving }) => (
             <ManualPickupCard
-              key={task.id}
               task={task}
-              busy={busy}
+              busy={busy || leaving}
               isAccepting={pendingPickupTaskId === task.id}
               onAccept={onAcceptPickup}
             />
-          ))
-        )}
+          )}
+        />
       </div>
     </div>
   );

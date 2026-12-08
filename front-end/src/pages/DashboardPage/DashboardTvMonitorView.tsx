@@ -42,6 +42,7 @@ import {
   tasksForOperatorMachineRow,
 } from '@/pages/OperatorMachinePage/operator-machine-display';
 import type { DashboardTvMonitorPageViewModel } from './useDashboardTvMonitorPage';
+import { PresenceList } from '@/components/motion/PresenceList';
 
 const TV_THEME_STORAGE_KEY = 'forklift-tv-monitor-theme';
 
@@ -743,46 +744,50 @@ export function DashboardTvMonitorView({
                   ) : null}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 sm:px-3">
-                {sortedFlowItems.length === 0 ? (
-                  <p
-                    className={cn(
-                      'rounded-xl border border-dashed px-3 py-8 text-center text-xs',
-                      dark
-                        ? 'border-zinc-700 bg-zinc-900/50 text-zinc-500'
-                        : 'border-zinc-200 bg-zinc-50 text-zinc-500',
-                    )}
-                  >
-                    Nenhum fluxo aberto no momento.
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    {sortedFlowItems.map(({ row, bucket }) => {
-                      const scoped = tasksForOperatorMachineRow(
-                        row,
-                        bucket.deliveryTasks,
-                        bucket.pickupTasks,
-                        bucket.supplyRequests,
-                      );
-                      return (
-                        <OperatorMachineTasksList
-                          key={`${row.kind}-${row.id}`}
-                          rows={[row]}
-                          deliveryTasks={scoped.deliveryTasks}
-                          pickupTasks={scoped.pickupTasks}
-                          supplyRequests={scoped.supplyRequests}
-                          loading={false}
-                          error={null}
-                          showMachineName
-                          compact
-                          dark={dark}
-                          showStepTimers
-                          className="flex flex-col gap-2"
-                        />
-                      );
-                    })}
-                  </div>
-                )}
+              {/* `pt-2`: respiro para o anel de destaque do primeiro card não ser cortado pela rolagem. */}
+              <CardContent className="scrollbar-hover min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-2 sm:px-3">
+                <PresenceList
+                  items={sortedFlowItems}
+                  getKey={({ row }) => `${row.kind}-${row.id}`}
+                  empty={
+                    <p
+                      className={cn(
+                        'rounded-xl border border-dashed px-3 py-8 text-center text-xs',
+                        dark
+                          ? 'border-zinc-700 bg-zinc-900/50 text-zinc-500'
+                          : 'border-zinc-200 bg-zinc-50 text-zinc-500',
+                      )}
+                    >
+                      Nenhum fluxo aberto no momento.
+                    </p>
+                  }
+                  container={(children) => (
+                    <div className="flex flex-col gap-2">{children}</div>
+                  )}
+                  renderItem={({ row, bucket }) => {
+                    const scoped = tasksForOperatorMachineRow(
+                      row,
+                      bucket.deliveryTasks,
+                      bucket.pickupTasks,
+                      bucket.supplyRequests,
+                    );
+                    return (
+                      <OperatorMachineTasksList
+                        rows={[row]}
+                        deliveryTasks={scoped.deliveryTasks}
+                        pickupTasks={scoped.pickupTasks}
+                        supplyRequests={scoped.supplyRequests}
+                        loading={false}
+                        error={null}
+                        showMachineName
+                        compact
+                        dark={dark}
+                        showStepTimers
+                        className="flex flex-col gap-2"
+                      />
+                    );
+                  }}
+                />
               </CardContent>
             </Card>
           </div>
