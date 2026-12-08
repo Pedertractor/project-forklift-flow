@@ -190,9 +190,13 @@ function operatorTaskDurationMs(
 const PEAK_SLOT_MINUTES = 30;
 const PEAK_SLOTS_PER_DAY = (24 * 60) / PEAK_SLOT_MINUTES;
 
+/**
+ * Picos por faixa de 30 min: só entregas/retiradas CONCLUÍDAS, posicionadas
+ * no horário da conclusão (`completedAt`). Abertas, canceladas ou sem
+ * `completedAt` nunca entram.
+ */
 function buildPeakSlots(
-  pickups: PickupRow[],
-  deliveries: DeliveryRow[],
+  completed: CompletedTaskTimes,
 ): OperationalDashboardPeakSlot[] {
   const slots: OperationalDashboardPeakSlot[] = [];
 
@@ -203,18 +207,43 @@ function buildPeakSlots(
     slots.push({ slot: slotLabel, pickups: 0, deliveries: 0 });
   }
 
-  for (const task of pickups) {
-    const slot = slots[operationalPeakSlotIndex(task.createdAt)];
+  for (const completedAt of completed.pickups) {
+    const slot = slots[operationalPeakSlotIndex(completedAt)];
     if (slot) slot.pickups += 1;
   }
 
-  for (const task of deliveries) {
-    const at = task.preparedAt ?? task.createdAt;
-    const slot = slots[operationalPeakSlotIndex(at)];
+  for (const completedAt of completed.deliveries) {
+    const slot = slots[operationalPeakSlotIndex(completedAt)];
     if (slot) slot.deliveries += 1;
   }
 
   return slots;
+}
+
+type CompletedTaskTimes = { pickups: Date[]; deliveries: Date[] };
+
+/**
+ * Horários de conclusão das entregas e retiradas concluídas no período
+ * (status COMPLETED e `completedAt` dentro do intervalo). Fonte única dos
+ * picos e dos totais de concluídas — os números sempre batem.
+ */
+async function findCompletedTaskTimes(
+  rangeStart: Date,
+  rangeEnd: Date,
+  machineFilter: ReturnType<typeof buildMachineScopeFilter>,
+): Promise<CompletedTaskTimes> {
+  const where = {
+    status: MachineTaskStatus.COMPLETED,
+    completedAt: { gte: rangeStart, lte: rangeEnd },
+    ...machineFilter,
+  };
+  const [pickups, deliveries] = await Promise.all([
+    prisma.pickupTask.findMany({ where, select: { completedAt: true } }),
+    prisma.deliveryTask.findMany({ where, select: { completedAt: true } }),
+  ]);
+  const times = (rows: { completedAt: Date | null }[]) =>
+    rows.flatMap((row) => (row.completedAt ? [row.completedAt] : []));
+  return { pickups: times(pickups), deliveries: times(deliveries) };
 }
 
 function buildWaitMetrics(values: number[]): OperationalDashboardWaitMetrics {
@@ -292,6 +321,7 @@ function buildMachineRows(
 function buildSnapshot(
   pickups: PickupRow[],
   deliveries: DeliveryRow[],
+  completed: CompletedTaskTimes,
   referenceNow: Date,
 ): Omit<
   OperationalDashboardSnapshot,
@@ -326,7 +356,7 @@ function buildSnapshot(
       deliveries: deliveryTotal,
       total: pickupTotal + deliveryTotal,
     },
-    peak_slots: buildPeakSlots(pickups, deliveries),
+    peak_slots: buildPeakSlots(completed),
     machines: buildMachineRows(pickups, deliveries, referenceNow),
   };
 }
@@ -352,7 +382,7 @@ export async function getOperationalDashboardSnapshot(options?: {
 
   const machineFilter = buildMachineScopeFilter({ machineId, sectorId });
 
-  const [pickups, deliveries] = await Promise.all([
+  const [pickups, deliveries, completed] = await Promise.all([
     prisma.pickupTask.findMany({
       where: {
         createdAt: { gte: rangeStart, lte: rangeEnd },
@@ -391,9 +421,10 @@ export async function getOperationalDashboardSnapshot(options?: {
         machine: { select: { id: true, name: true, assetNumber: true, pillar: true } },
       },
     }),
+    findCompletedTaskTimes(rangeStart, rangeEnd, machineFilter),
   ]);
 
-  const metrics = buildSnapshot(pickups, deliveries, referenceNow);
+  const metrics = buildSnapshot(pickups, deliveries, completed, referenceNow);
 
   return {
     now: referenceNow.toISOString(),
@@ -700,14 +731,14 @@ export async function getOperationalTvMonitorSnapshot(options?: {
     pickupTasks,
     supplyRequests,
     deliveriesOpenCount,
+    supplyRequestsOpenCount,
     pickupsOpenCount,
     criticalDeliveriesOpen,
     criticalPickupsOpen,
     palletsAtReceiving,
     periodPickups,
     periodDeliveries,
-    completedDeliveriesToday,
-    completedPickupsToday,
+    completedToday,
     forkliftsOperating,
     palletTrucksOperating,
     machinesTotal,
@@ -804,6 +835,18 @@ export async function getOperationalTvMonitorSnapshot(options?: {
         ...machineFilter,
       },
     }),
+    /**
+     * Aviso ao abastecimento ainda sem tarefa de entrega (pallet em montagem):
+     * a entrega já foi pedida, só não virou `DeliveryTask`. Ao registrar o
+     * pallet o aviso passa a FULFILLED e a entrega entra na contagem acima —
+     * sem contar duas vezes.
+     */
+    prisma.operatorMachineSupplyRequest.count({
+      where: {
+        status: OperatorMachineSupplyRequestStatus.OPEN,
+        ...(sectorId ? { machine: { sectorId } } : {}),
+      },
+    }),
     prisma.pickupTask.count({
       where: {
         status: { in: openTaskStatuses },
@@ -877,20 +920,7 @@ export async function getOperationalTvMonitorSnapshot(options?: {
         },
       },
     }),
-    prisma.deliveryTask.count({
-      where: {
-        status: MachineTaskStatus.COMPLETED,
-        completedAt: { gte: rangeStart, lte: rangeEnd },
-        ...machineFilter,
-      },
-    }),
-    prisma.pickupTask.count({
-      where: {
-        status: MachineTaskStatus.COMPLETED,
-        completedAt: { gte: rangeStart, lte: rangeEnd },
-        ...machineFilter,
-      },
-    }),
+    findCompletedTaskTimes(rangeStart, rangeEnd, machineFilter),
     // Frota: só `PALLET_TRANSPORTER` com modo ativo (ADMIN/LEADER não operam)
     // e com WebSocket conectado agora (isOperating sozinho fica "preso" no banco).
     prisma.user.count({
@@ -926,10 +956,10 @@ export async function getOperationalTvMonitorSnapshot(options?: {
     date: labelStart,
     sector_id: sectorId,
     kpis: {
-      deliveries_open: deliveriesOpenCount,
+      deliveries_open: deliveriesOpenCount + supplyRequestsOpenCount,
       pickups_open: pickupsOpenCount,
-      deliveries_completed: completedDeliveriesToday,
-      pickups_completed: completedPickupsToday,
+      deliveries_completed: completedToday.deliveries.length,
+      pickups_completed: completedToday.pickups.length,
       forklifts_operating: forkliftsOperating,
       pallet_trucks_operating: palletTrucksOperating,
       avg_supply_ms: average(deliveryWaits),
@@ -938,7 +968,7 @@ export async function getOperationalTvMonitorSnapshot(options?: {
       pallets_at_receiving: palletsAtReceiving,
       machines_total: machinesTotal,
     },
-    peak_slots: buildPeakSlots(periodPickups, periodDeliveries),
+    peak_slots: buildPeakSlots(completedToday),
     delivery_tasks: deliveryTasks,
     pickup_tasks: pickupTasks,
     supply_requests: supplyRequests,

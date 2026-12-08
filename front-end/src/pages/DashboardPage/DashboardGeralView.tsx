@@ -212,8 +212,8 @@ export function DashboardGeralView({
                   <div className="grid flex-1 gap-1">
                     <CardTitle>Picos por intervalo de 30 minutos</CardTitle>
                     <CardDescription>
-                      Solicitações de retirada e entregas disponíveis ao longo
-                      do dia.
+                      Entregas e retiradas concluídas ao longo do dia, no
+                      horário da conclusão.
                     </CardDescription>
                   </div>
                 </CardHeader>

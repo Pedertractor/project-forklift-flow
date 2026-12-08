@@ -497,7 +497,7 @@ function TvPeakChart({
       <TvPeakSeriesCard
         dark={dark}
         title="Picos — Entregas"
-        description="Volume de entregas por intervalo de 30 min."
+        description="Entregas concluídas por intervalo de 30 min."
         total={totals.entregas}
         totalLabel="Entregas"
         dataKey="entregas"
@@ -510,7 +510,7 @@ function TvPeakChart({
       <TvPeakSeriesCard
         dark={dark}
         title="Picos — Retiradas"
-        description="Volume de retiradas por intervalo de 30 min."
+        description="Retiradas concluídas por intervalo de 30 min."
         total={totals.retiradas}
         totalLabel="Retiradas"
         dataKey="retiradas"
