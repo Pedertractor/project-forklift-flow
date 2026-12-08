@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { ForkliftCircleLoader } from '../forklift-loader/forklift-circle-loader';
 import { CheckIcon, InfoIcon } from 'lucide-react';
@@ -26,6 +26,12 @@ export interface HorizontalActivityStepperProps {
   dark?: boolean;
   /** Mini cronômetro por etapa (mesma ordem de `steps`). */
   stepTimings?: StepTiming[];
+  /**
+   * Texto curto embaixo da etapa ativa quando ela é executada pelo transporte
+   * (ex.: «Retirada em curso», «A caminho») — quem está fazendo, com o ícone
+   * do equipamento.
+   */
+  transportStepCaption?: ReactNode;
 }
 
 /** Alinha a barra com o círculo ativo: etapa 1/3 → 33%, 2/3 → 67%, concluído → 100%. */
@@ -267,6 +273,7 @@ export function HorizontalActivityStepper({
   compact = false,
   dark = false,
   stepTimings,
+  transportStepCaption,
 }: HorizontalActivityStepperProps) {
   if (steps.length !== statuses.length) {
     return null;
@@ -314,7 +321,9 @@ export function HorizontalActivityStepper({
         className={cn(
           'w-full min-w-0',
           compact ? 'mt-2' : 'mt-4',
-          longFlow && !compact && 'overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch]',
+          longFlow &&
+            !compact &&
+            'overflow-x-auto pb-1 [-webkit-overflow-scrolling:touch]',
         )}
       >
         <ol
@@ -382,6 +391,18 @@ export function HorizontalActivityStepper({
                   style={{ gridColumn: circleColumn, gridRow: 2 }}
                 >
                   {step.title}
+                  {active &&
+                  transportStepCaption &&
+                  stepShowsForkliftLoader(step) ? (
+                    <span
+                      className={cn(
+                        'flex min-w-0 items-center justify-center gap-1 font-semibold',
+                        dark ? 'text-zinc-200' : 'text-zinc-700',
+                      )}
+                    >
+                      {transportStepCaption}
+                    </span>
+                  ) : null}
                 </p>
                 {stepTimings ? (
                   <div

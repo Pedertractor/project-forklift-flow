@@ -17,9 +17,7 @@ import type {
   TaskOperatedWithValue,
 } from '@/types/machine-task.types';
 import type { OperatorMachineSupplyRequestListItem } from '@/types/operator-machine.types';
-import {
-  movimentTypeLabel,
-} from '@/utils/operator-moviment-display';
+import { movimentTypeLabel } from '@/utils/operator-moviment-display';
 import {
   buildOperatorMachineTaskRows,
   formatTaskDate,
@@ -110,10 +108,7 @@ function TaskKindIcon({
   if (kind === 'DELIVERY') {
     return (
       <ArrowUpRight
-        className={cn(
-          'size-4 shrink-0 rounded-full bg-green-200',
-          arrowTone,
-        )}
+        className={cn('size-4 shrink-0 rounded-full bg-green-200', arrowTone)}
         aria-hidden
       />
     );
@@ -236,12 +231,7 @@ export function OperatorMachineTasksList({
 
   if (error) {
     return (
-      <p
-        className={cn(
-          'm-0 text-sm',
-          dark ? 'text-red-300' : 'text-red-700',
-        )}
-      >
+      <p className={cn('m-0 text-sm', dark ? 'text-red-300' : 'text-red-700')}>
         {error.message || 'Erro ao carregar solicitações.'}
       </p>
     );
@@ -252,7 +242,11 @@ export function OperatorMachineTasksList({
   }
 
   return (
-    <div className={className ?? (compact ? 'flex flex-col gap-2' : 'flex flex-col gap-4')}>
+    <div
+      className={
+        className ?? (compact ? 'flex flex-col gap-2' : 'flex flex-col gap-4')
+      }
+    >
       {rows.map((row) => (
         <RequestFlowCard
           key={`${row.kind}-${row.id}`}
@@ -318,35 +312,47 @@ type TransportAssignedTask = Pick<
   | 'assignedOperator'
 >;
 
-function isTransportAccepted(task: TransportAssignedTask | null | undefined): boolean {
+function isTransportAccepted(
+  task: TransportAssignedTask | null | undefined,
+): boolean {
   if (!task) return false;
   return Boolean(
     task.assignedAt ||
-      task.assignedOperatorId ||
-      task.assignedMovimentPalletId ||
-      task.status === 'ASSIGNED' ||
-      task.status === 'IN_PROGRESS',
+    task.assignedOperatorId ||
+    task.assignedMovimentPalletId ||
+    task.status === 'ASSIGNED' ||
+    task.status === 'IN_PROGRESS',
   );
 }
 
 /**
- * Equipamento do transporte que aceitou a task (ou o deliver do continuum
- * vinculado). Só retorna após o aceite.
+ * Transporte que aceitou a task (ou o deliver do continuum vinculado):
+ * equipamento e nome do empilhadeirista / follow-up. Só retorna após o aceite.
  */
-function resolveAcceptedTransportEquipment(
+function resolveAcceptedTransport(
   deliveryTask: DeliveryTaskListItem | null,
   pickupTask: PickupTaskListItem | null,
   replenishmentDelivery: DeliveryTaskListItem | null,
-): TaskOperatedWithValue | null {
+): { equipment: TaskOperatedWithValue; operatorName: string | null } | null {
   const candidates = [deliveryTask, replenishmentDelivery, pickupTask];
   for (const task of candidates) {
-    if (!isTransportAccepted(task)) continue;
-    if (task?.operatedWith) return task.operatedWith;
-    if (task?.assignedOperator?.isOperating) {
-      return task.assignedOperator.isOperating;
-    }
+    if (!task || !isTransportAccepted(task)) continue;
+    const equipment =
+      task.operatedWith ?? task.assignedOperator?.isOperating ?? null;
+    if (!equipment) continue;
+    return {
+      equipment,
+      operatorName: task.assignedOperator?.name?.trim() || null,
+    };
   }
   return null;
+}
+
+/** Só o primeiro nome, sem caixa alta (ex.: «JOÃO DA SILVA» → «João»). */
+function firstNameDisplay(fullName: string): string {
+  const first = fullName.trim().split(/\s+/)[0] ?? '';
+  const lower = first.toLocaleLowerCase('pt-BR');
+  return lower.charAt(0).toLocaleUpperCase('pt-BR') + lower.slice(1);
 }
 
 function RequestFlowCard({
@@ -390,11 +396,13 @@ function RequestFlowCard({
     ? resolveMachineLabel(deliveryTask, pickupTask, supplyRequest)
     : null;
 
-  const acceptedEquipment = resolveAcceptedTransportEquipment(
+  const acceptedTransport = resolveAcceptedTransport(
     deliveryTask,
     pickupTask,
     replenishmentDelivery,
   );
+  const acceptedEquipment = acceptedTransport?.equipment ?? null;
+  const transportOperatorName = acceptedTransport?.operatorName ?? null;
   const equipmentLabel = acceptedEquipment
     ? movimentTypeLabel(acceptedEquipment)
     : null;
@@ -405,6 +413,26 @@ function RequestFlowCard({
         ? '/PALLET_TRUCK_WHITE.png'
         : '/PALLET_TRUCK.png'
       : null;
+  /** Embaixo da etapa em curso: ícone pequeno do equipamento + primeiro nome. */
+  const transportStepCaption = transportOperatorName ? (
+    <>
+      {showForkliftIcon ? (
+        <Forklift
+          className="size-3 shrink-0 stroke-[1.75] opacity-80"
+          aria-label={equipmentLabel ?? undefined}
+        />
+      ) : palletTruckIconSrc ? (
+        <img
+          src={palletTruckIconSrc}
+          alt={equipmentLabel ?? ''}
+          className="size-3 shrink-0 object-contain opacity-80"
+        />
+      ) : null}
+      <span className="truncate">
+        {firstNameDisplay(transportOperatorName)}
+      </span>
+    </>
+  ) : null;
 
   const metaBlock = (
     <div className="flex items-start justify-between gap-2">
@@ -412,12 +440,10 @@ function RequestFlowCard({
         {machineLabel ? (
           <p
             className={cn(
-              'm-0 truncate font-semibold tracking-wide text-brand',
-              dark
-                ? 'mb-1 text-sm normal-case sm:text-base'
-                : compact
-                  ? 'mb-0.5 text-[11px] normal-case'
-                  : 'mb-1 text-xs uppercase',
+              'm-0 mb-1 truncate font-semibold tracking-wide text-brand',
+              compact
+                ? 'text-sm normal-case sm:text-base'
+                : 'text-xs uppercase',
             )}
           >
             {machineLabel}
@@ -426,11 +452,8 @@ function RequestFlowCard({
         <h3
           className={cn(
             'm-0 flex items-center gap-1.5 font-semibold tracking-tight',
-            dark
-              ? 'text-base sm:text-lg text-zinc-100'
-              : compact
-                ? 'text-xs text-zinc-900'
-                : 'text-sm text-zinc-900',
+            dark ? 'text-zinc-100' : 'text-zinc-900',
+            compact ? 'text-base sm:text-lg' : 'text-sm',
           )}
         >
           {flowCardTitle(row, compact)}
@@ -520,10 +543,7 @@ function RequestFlowCard({
             title={equipmentLabel}
           >
             {showForkliftIcon ? (
-              <Forklift
-                className="size-[70%] stroke-[1.75]"
-                aria-hidden
-              />
+              <Forklift className="size-[70%] stroke-[1.75]" aria-hidden />
             ) : palletTruckIconSrc ? (
               <img
                 src={palletTruckIconSrc}
@@ -551,6 +571,7 @@ function RequestFlowCard({
     <>
       {row.kind === 'DELIVERY' && deliveryTask ? (
         <HorizontalActivityStepper
+          transportStepCaption={transportStepCaption}
           compact={compact}
           dark={dark}
           steps={[...DELIVERY_FLOW_STEPS]}
@@ -572,6 +593,7 @@ function RequestFlowCard({
       {row.kind === 'PICKUP' && pickupTask ? (
         row.linkedToReplenishmentFlow ? (
           <HorizontalActivityStepper
+            transportStepCaption={transportStepCaption}
             compact={compact}
             dark={dark}
             steps={[
@@ -605,6 +627,7 @@ function RequestFlowCard({
           />
         ) : (
           <HorizontalActivityStepper
+            transportStepCaption={transportStepCaption}
             compact={compact}
             dark={dark}
             steps={[...PICKUP_FLOW_STEPS]}
@@ -626,6 +649,7 @@ function RequestFlowCard({
 
       {row.kind === 'SUPPLY' && supplyRequest ? (
         <HorizontalActivityStepper
+          transportStepCaption={transportStepCaption}
           compact={compact}
           dark={dark}
           steps={[...SUPPLY_ONLY_FLOW_STEPS]}

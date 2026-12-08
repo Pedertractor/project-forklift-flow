@@ -451,7 +451,9 @@ export function OperatorMovimentWorkProvider({
           'status' in event
         ) {
           const patched = applyMachineOperatorWsEvent(queryClient, event);
-          if (!patched) {
+          // O evento traz só o status; no aceite (ASSIGNED) busca o restante —
+          // quem aceitou e com qual equipamento — para o card do solicitante.
+          if (!patched || event.status === 'ASSIGNED') {
             refetchOperatorMachineTasks(queryClient);
           }
         } else if (event.type === 'machine_operator_updated') {
