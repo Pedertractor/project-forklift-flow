@@ -68,13 +68,37 @@ test("pickup-supply-link: retirada nova entra na rota ja aceita e notifica o emp
   assert.match(fnBlock, /upsertAcceptedPair/);
 });
 
-test("pickup-supply-link: aviso novo amarra a 1a retirada aberta sem vinculo e notifica se ja aceita pelo transporte", () => {
+test("pickup-supply-link: aviso novo e pallet montado so amarram retirada ainda nao aceita pelo transporte", () => {
   const src = readFileSync(linkServicePath, "utf8");
   const fnBlock = src.slice(
     src.indexOf("export async function linkNewSupplyRequestToEligiblePickup"),
+    src.indexOf("export async function repairUnlinkedPickupLinksForMachine"),
   );
-  assert.match(fnBlock, /findFirstOpenUnlinkedForMachine/);
-  assert.match(fnBlock, /replenishment_linked/);
+  assert.match(fnBlock, /findFirstUnacceptedUnlinkedForMachine/);
+  assert.match(fnBlock, /claimSupplyForUnacceptedPickup/);
+  assert.equal(src.includes("replenishment_linked"), false);
+
+  const repairBlock = src.slice(
+    src.indexOf("export async function repairUnlinkedPickupLinksForMachine"),
+  );
+  assert.match(repairBlock, /findFirstUnacceptedUnlinkedForMachine/);
+
+  // A condição vai no próprio UPDATE: aceite concorrente não é amarrado.
+  const claimBlock = src.slice(
+    src.indexOf("async function claimSupplyForUnacceptedPickup"),
+    src.indexOf("async function clearTerminalPickupLinksForSupply"),
+  );
+  assert.match(claimBlock, /updateMany/);
+  assert.match(claimBlock, /unacceptedUnlinkedPickupWhere/);
+
+  const repo = readFileSync(pickupRepoPath, "utf8");
+  const whereBlock = repo.slice(
+    repo.indexOf("export function unacceptedUnlinkedPickupWhere"),
+    repo.indexOf("const machineBriefInclude"),
+  );
+  assert.match(whereBlock, /status: MachineTaskStatus\.CREATED/);
+  assert.match(whereBlock, /assignedOperatorId: null/);
+  assert.match(whereBlock, /linkedSupplyRequestId: null/);
 });
 
 test("frontend: retirada vinculada ao fluxo de reposicao usa apenas o FK explicito linkedSupplyRequestId", () => {

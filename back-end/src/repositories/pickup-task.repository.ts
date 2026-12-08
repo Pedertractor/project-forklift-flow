@@ -6,6 +6,21 @@ import { openPoolTypesForOperatingMode } from '../utils/replenishment-moviment-t
 import { deliveryTaskListInclude } from './delivery-task.repository.js'
 import { machineStreetBriefSelect } from './machine-street.repository.js'
 
+/**
+ * Retirada que ainda pode ganhar um vínculo com abastecimento: aguardando
+ * transporte (CREATED, ninguém aceitou) e sem aviso amarrado.
+ */
+export function unacceptedUnlinkedPickupWhere(
+  where: Prisma.PickupTaskWhereInput,
+): Prisma.PickupTaskWhereInput {
+  return {
+    ...where,
+    status: MachineTaskStatus.CREATED,
+    assignedOperatorId: null,
+    linkedSupplyRequestId: null,
+  }
+}
+
 const machineBriefInclude = {
   id: true,
   name: true,
@@ -74,19 +89,15 @@ export const pickupTaskRepository = {
   },
 
   /**
-   * 1ª retirada aberta da máquina ainda sem vínculo com nenhum aviso de
-   * abastecimento (mais antiga primeiro). Usada quando um NOVO aviso é
-   * criado depois de uma retirada avulsa já solicitada — amarra os dois
-   * (retirada + abastecimento sequenciais, nenhum ainda acatado pelo
-   * transporte é exigido; ver `pickup-supply-link.service.ts`).
+   * 1ª retirada da máquina ainda NÃO aceita pelo transporte e sem vínculo com
+   * nenhum aviso de abastecimento (mais antiga primeiro). Só ela pode ganhar
+   * um abastecimento solicitado depois (ou um pallet montado pelo
+   * abastecedor) e virar "Entrega + Retirada". Retirada já aceita segue
+   * avulsa — ver `pickup-supply-link.service.ts`.
    */
-  findFirstOpenUnlinkedForMachine(machineId: string) {
+  findFirstUnacceptedUnlinkedForMachine(machineId: string) {
     return prisma.pickupTask.findFirst({
-      where: {
-        machineId,
-        status: { in: openMachineTaskStatuses },
-        linkedSupplyRequestId: null,
-      },
+      where: unacceptedUnlinkedPickupWhere({ machineId }),
       include: pickupTaskListInclude,
       orderBy: { createdAt: 'asc' },
     })

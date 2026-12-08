@@ -1,7 +1,10 @@
 import { MachineTaskStatus } from '../generated/prisma/enums.js'
 import { prisma } from '../lib/prisma.js'
 import { deliveryTaskRepository } from '../repositories/delivery-task.repository.js'
-import { pickupTaskRepository } from '../repositories/pickup-task.repository.js'
+import {
+  pickupTaskRepository,
+  unacceptedUnlinkedPickupWhere,
+} from '../repositories/pickup-task.repository.js'
 import { operatorMachineSupplyRequestRepository } from '../repositories/operator-machine-supply-request.repository.js'
 import type { OperatorMachineSupplyRequestListRow } from '../repositories/operator-machine-supply-request.repository.js'
 import { movimentPalletTripSuggestionRepository } from '../repositories/moviment-pallet-trip-suggestion.repository.js'
@@ -18,13 +21,17 @@ import type { PickupLinkNotifyReason } from '../ws/operator-moviment-pallet-ws.h
  * Regra única, gravada uma única vez no momento da solicitação:
  * - Retirada + abastecimento na MESMA solicitação → vínculo direto na criação
  *   (ver `operator-machine.service.ts`), sem passar por este módulo.
- * - Retirada solicitada e, depois, abastecimento solicitado (ou vice-versa)
- *   para a mesma máquina, enquanto o continuum anterior ainda não foi
- *   reivindicado por outra retirada → `linkNewPickupToEligibleSupplyRequest`
- *   / `linkNewSupplyRequestToEligiblePickup` amarram os dois.
- * - Se o lado já aceito pelo transporte (entrega ASSIGNED/IN_PROGRESS, ou
- *   retirada ASSIGNED/IN_PROGRESS) ganha um vínculo novo, o empilhadeirista
- *   responsável é notificado (`notify`).
+ * - Retirada solicitada e, depois, abastecimento solicitado ou pallet montado
+ *   pelo abastecedor (ou vice-versa) para a mesma máquina, enquanto o
+ *   continuum anterior ainda não foi reivindicado por outra retirada →
+ *   `linkNewPickupToEligibleSupplyRequest` / `linkNewSupplyRequestToEligiblePickup`
+ *   amarram os dois.
+ * - A retirada só é amarrada enquanto ninguém do transporte a aceitou
+ *   (CREATED, sem operador). Retirada já aceita segue avulsa, e o
+ *   abastecimento vira um card próprio.
+ * - Retirada nova que entra numa entrega já aceita (ASSIGNED/IN_PROGRESS)
+ *   segue para a mesma rota e o empilhadeirista responsável é notificado
+ *   (`joined_active_delivery`).
  *
  * Unicidade garantida pelo banco (`PickupTask.linkedSupplyRequestId` é
  * `@unique`): nunca duas retiradas amarram no mesmo aviso.
@@ -57,6 +64,28 @@ const NOT_LINKED: PickupSupplyLinkResult = {
   linkedSupplyRequestId: null,
   pickupTaskId: null,
   notify: null,
+}
+
+/**
+ * Grava o vínculo retirada → aviso só se a retirada continua sem aceite e sem
+ * vínculo no instante da escrita (condição no próprio UPDATE). Se o
+ * transporte aceitou a retirada no meio do caminho, não amarra.
+ */
+async function claimSupplyForUnacceptedPickup(
+  pickupTaskId: string,
+  supplyId: string,
+): Promise<boolean> {
+  try {
+    const { count } = await prisma.pickupTask.updateMany({
+      where: unacceptedUnlinkedPickupWhere({ id: pickupTaskId }),
+      data: { linkedSupplyRequestId: supplyId },
+    })
+    return count === 1
+  } catch (error) {
+    // Corrida: outra retirada reivindicou este aviso no meio do caminho.
+    if (isPrismaUniqueViolation(error)) return false
+    throw error
+  }
 }
 
 async function clearTerminalPickupLinksForSupply(supplyId: string) {
@@ -151,15 +180,8 @@ export async function linkNewPickupToEligibleSupplyRequest(input: {
 
   await clearTerminalPickupLinksForSupply(supply.id)
 
-  try {
-    await prisma.pickupTask.update({
-      where: { id: input.pickupTaskId },
-      data: { linkedSupplyRequest: { connect: { id: supply.id } } },
-    })
-  } catch (error) {
-    // Corrida: outra retirada reivindicou este aviso no meio do caminho.
-    if (isPrismaUniqueViolation(error)) return NOT_LINKED
-    throw error
+  if (!(await claimSupplyForUnacceptedPickup(input.pickupTaskId, supply.id))) {
+    return NOT_LINKED
   }
 
   if (!supply.deliveryTaskId) {
@@ -254,54 +276,37 @@ export async function linkNewPickupToEligibleSupplyRequest(input: {
 }
 
 /**
- * Amarra um aviso de abastecimento RECÉM-CRIADO à 1ª retirada aberta da
- * máquina que ainda não tem vínculo nenhum (mais antiga primeiro).
+ * Amarra um aviso de abastecimento RECÉM-CRIADO à 1ª retirada da máquina
+ * ainda não aceita pelo transporte e sem vínculo (mais antiga primeiro).
  *
- * Se essa retirada já tiver sido acatada pelo transporte (ASSIGNED/IN_PROGRESS),
- * não força nenhuma sugestão de viagem retroativa (a entrega deste aviso ainda
- * nem existe) — apenas grava o vínculo informativo e notifica o empilhadeirista
- * responsável pela retirada.
+ * Retirada já acatada (ASSIGNED/IN_PROGRESS) não ganha o aviso: o transporte
+ * já está com ela, então retirada e abastecimento seguem em cards separados.
  */
 export async function linkNewSupplyRequestToEligiblePickup(input: {
   machineId: string
   supplyRequestId: string
 }): Promise<PickupSupplyLinkResult> {
-  const pickup = await pickupTaskRepository.findFirstOpenUnlinkedForMachine(
+  const pickup = await pickupTaskRepository.findFirstUnacceptedUnlinkedForMachine(
     input.machineId,
   )
   if (!pickup) return NOT_LINKED
 
-  try {
-    await prisma.pickupTask.update({
-      where: { id: pickup.id },
-      data: { linkedSupplyRequest: { connect: { id: input.supplyRequestId } } },
-    })
-  } catch (error) {
-    if (isPrismaUniqueViolation(error)) return NOT_LINKED
-    throw error
+  if (!(await claimSupplyForUnacceptedPickup(pickup.id, input.supplyRequestId))) {
+    return NOT_LINKED
   }
-
-  const alreadyAcceptedByTransport =
-    (pickup.status === MachineTaskStatus.ASSIGNED ||
-      pickup.status === MachineTaskStatus.IN_PROGRESS) &&
-    Boolean(pickup.assignedOperatorId)
 
   return {
     linked: true,
     linkedSupplyRequestId: input.supplyRequestId,
     pickupTaskId: pickup.id,
-    notify: alreadyAcceptedByTransport
-      ? {
-          reason: 'replenishment_linked',
-          assignedOperatorId: pickup.assignedOperatorId as string,
-        }
-      : null,
+    notify: null,
   }
 }
 
 /**
- * Corrige retiradas abertas sem vínculo quando já há pallet/entrega elegível
- * (ex.: retirada criada antes do deploy da amarração automática).
+ * Amarra retirada ainda sem aceite quando já há pallet/entrega elegível
+ * (ex.: o abastecedor montou um pallet depois da retirada solicitada).
+ * Retirada já aceita pelo transporte nunca é amarrada aqui.
  */
 export async function repairUnlinkedPickupLinksForMachine(
   machineId: string,
@@ -310,7 +315,7 @@ export async function repairUnlinkedPickupLinksForMachine(
     return NOT_LINKED
   }
 
-  const pickup = await pickupTaskRepository.findFirstOpenUnlinkedForMachine(
+  const pickup = await pickupTaskRepository.findFirstUnacceptedUnlinkedForMachine(
     machineId,
   )
   if (!pickup) return NOT_LINKED

@@ -65,7 +65,9 @@ test("pickup-supply-link: vinculo e unico por retirada (linkedSupplyRequest), se
   const src = readFileSync(linkServicePath, "utf8");
   assert.match(src, /linkNewPickupToEligibleSupplyRequest/);
   assert.match(src, /linkNewSupplyRequestToEligiblePickup/);
-  assert.match(src, /linkedSupplyRequest:\s*\{\s*connect/);
+  // Grava só em retirada ainda sem vínculo (condição no próprio UPDATE).
+  assert.match(src, /updateMany\(\{\s*where: unacceptedUnlinkedPickupWhere/);
+  assert.match(src, /data: \{ linkedSupplyRequestId: supplyId \}/);
 });
 
 test("frontend: canRequestPickupWithReplenishment bloqueia com aviso ja aberto (nao so com pallet a caminho)", () => {

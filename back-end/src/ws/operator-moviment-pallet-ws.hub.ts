@@ -431,7 +431,7 @@ export type DeliveryTaskRowForWs = {
 }
 
 /** Motivo do vínculo retirada <-> abastecimento sendo notificado ao empilhadeirista. */
-export type PickupLinkNotifyReason = 'joined_active_delivery' | 'replenishment_linked'
+export type PickupLinkNotifyReason = 'joined_active_delivery'
 
 export type PickupTaskRowForWs = {
   id: string
@@ -446,8 +446,7 @@ export type PickupTaskRowForWs = {
    * Vínculo formado com um continuum de abastecimento já acatado pelo
    * transporte — notifica o empilhadeirista responsável em vez do operador
    * da máquina. `joined_active_delivery`: entrega já a caminho ganhou uma
-   * retirada anexada. `replenishment_linked`: retirada já aceita ganhou um
-   * aviso de abastecimento amarrado.
+   * retirada anexada.
    */
   notifyReason?: PickupLinkNotifyReason
   assignedOperatorId?: string | null

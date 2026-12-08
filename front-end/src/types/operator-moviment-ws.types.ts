@@ -56,10 +56,9 @@ export interface OperatorMovimentWsPickupTaskUpdated
   /**
    * Vínculo formado com um continuum já acatado pelo transporte, notificado
    * ao empilhadeirista responsável em vez do operador da máquina:
-   * `joined_active_delivery` (entrega a caminho ganhou retirada anexada) ou
-   * `replenishment_linked` (retirada já aceita ganhou aviso de abastecimento).
+   * `joined_active_delivery` (entrega a caminho ganhou retirada anexada).
    */
-  reason?: 'joined_active_delivery' | 'replenishment_linked';
+  reason?: 'joined_active_delivery';
   assignedOperatorId?: string | null;
   deliveryTaskId?: string | null;
   machineName?: string | null;

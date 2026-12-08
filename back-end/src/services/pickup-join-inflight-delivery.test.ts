@@ -18,7 +18,7 @@ test('pickup-supply-link: retirada nova anexa entrega ja em rota (mid-flight) e 
   assert.match(fnBlock, /joined_active_delivery/)
 })
 
-test('frontend: toast de retirada conjunta e de abastecimento vinculado no empilhadeirista', () => {
+test('frontend: toast de retirada conjunta no empilhadeirista', () => {
   const src = readFileSync(
     join(
       here,
@@ -28,10 +28,11 @@ test('frontend: toast de retirada conjunta e de abastecimento vinculado no empil
   )
   assert.match(src, /joined_active_delivery/)
   assert.match(src, /solicitou retirada em conjunto/)
-  assert.match(src, /replenishment_linked/)
+  // Retirada já aceita não ganha mais abastecimento: sem esse aviso.
+  assert.equal(src.includes('replenishment_linked'), false)
 })
 
-test('frontend: reason do pickup_task_updated aceita joined_active_delivery e replenishment_linked', () => {
+test('frontend: reason do pickup_task_updated aceita so joined_active_delivery', () => {
   const src = readFileSync(
     join(
       here,
@@ -39,18 +40,15 @@ test('frontend: reason do pickup_task_updated aceita joined_active_delivery e re
     ),
     'utf8',
   )
-  assert.match(src, /'joined_active_delivery' \| 'replenishment_linked'/)
+  assert.match(src, /reason\?: 'joined_active_delivery';/)
 })
 
-test('back-end ws hub: PickupLinkNotifyReason cobre os dois motivos de notificacao ao empilhadeirista', () => {
+test('back-end ws hub: PickupLinkNotifyReason cobre so a retirada anexada a entrega em rota', () => {
   const src = readFileSync(
     join(here, '../ws/operator-moviment-pallet-ws.hub.ts'),
     'utf8',
   )
-  assert.match(
-    src,
-    /PickupLinkNotifyReason = 'joined_active_delivery' \| 'replenishment_linked'/,
-  )
+  assert.match(src, /PickupLinkNotifyReason = 'joined_active_delivery'\r?\n/)
 })
 
 test('delivery create: amarra a retirada explicitamente vinculada ao aviso desta entrega', () => {

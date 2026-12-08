@@ -411,11 +411,6 @@ export function OperatorMovimentWorkProvider({
               `O operador da máquina solicitou retirada em conjunto (${machineLabel}).`,
               { id: `pickup-joined-${event.taskId}` },
             );
-          } else if (event.reason === 'replenishment_linked') {
-            toast.success(
-              `Um abastecimento foi vinculado à retirada que você já aceitou (${machineLabel}).`,
-              { id: `pickup-replenishment-linked-${event.taskId}` },
-            );
           }
         }
 
