@@ -21,6 +21,14 @@ import {
 } from "../utils/operational-timezone.js";
 import { getOperatorMovimentPalletActiveFlow } from "./operator-moviment-pallet.service.js";
 import { buildMachineScopeFilter } from "./operational-dashboard-sector.js";
+import {
+  collectStageSamples,
+  type StageDeliveryRow,
+  type StageOpenSupplyRequestRow,
+  type StagePickupRow,
+  type StageSample,
+  type StageSamples,
+} from "./operational-dashboard-stages.js";
 import { operatorMovimentPalletWsConnectedUserIds } from "../ws/operator-moviment-pallet-ws.hub.js";
 import type { AppJwtPayload } from "../types/auth.types.js";
 
@@ -51,6 +59,22 @@ export interface OperationalDashboardMachineRow {
   deliveries_total: number;
   avg_pickup_wait_ms: number | null;
   avg_delivery_wait_ms: number | null;
+  /** Montagem do pallet: aviso (ou registro) → pallet pronto. */
+  avg_assembly_ms: number | null;
+  /** Pallet pronto → máquina de destino liberada (ABASTECER). */
+  avg_awaiting_release_ms: number | null;
+  /** Disponível para o transporte → empilhadeirista/transpaleteira acatar. */
+  avg_until_accept_ms: number | null;
+}
+
+/** Tempos das etapas intermediárias (ver `operational-dashboard-stages.ts`). */
+export interface OperationalDashboardStageTimes {
+  assembly: OperationalDashboardWaitMetrics;
+  awaiting_release: OperationalDashboardWaitMetrics;
+  /** Retiradas e entregas juntas. */
+  until_accept: OperationalDashboardWaitMetrics;
+  until_accept_pickup: OperationalDashboardWaitMetrics;
+  until_accept_delivery: OperationalDashboardWaitMetrics;
 }
 
 export interface OperationalDashboardSnapshot {
@@ -65,6 +89,7 @@ export interface OperationalDashboardSnapshot {
   operator_pickup_wait: OperationalDashboardWaitMetrics;
   /** Tempo médio do operador (aceite -> conclusão) nas entregas atribuídas. */
   operator_delivery_wait: OperationalDashboardWaitMetrics;
+  stage_times: OperationalDashboardStageTimes;
   counts: OperationalDashboardCounts;
   peak_slots: OperationalDashboardPeakSlot[];
   machines: OperationalDashboardMachineRow[];
@@ -101,7 +126,9 @@ type TaskDurationRow = {
   completedAt: Date | null;
 };
 
-type PickupRow = TaskDurationRow & {
+type MachineMeta = { id: string; name: string; assetNumber: string | null; pillar: string | null };
+
+type PickupRow = TaskDurationRow & StagePickupRow & {
   id: string;
   machineId: string;
   assignedAt: Date | null;
@@ -109,7 +136,7 @@ type PickupRow = TaskDurationRow & {
   machine: { id: string; name: string; assetNumber: string | null; pillar: string | null };
 };
 
-type DeliveryRow = TaskDurationRow & {
+type DeliveryRow = TaskDurationRow & StageDeliveryRow & {
   id: string;
   machineId: string;
   assignedAt: Date | null;
@@ -255,9 +282,25 @@ function buildWaitMetrics(values: number[]): OperationalDashboardWaitMetrics {
   };
 }
 
+type OpenSupplyRequestRow = StageOpenSupplyRequestRow & { machine: MachineMeta };
+
+function averageByMachine(samples: StageSample[]): Map<string, number | null> {
+  const grouped = new Map<string, number[]>();
+  for (const sample of samples) {
+    const list = grouped.get(sample.machineId) ?? [];
+    list.push(sample.ms);
+    grouped.set(sample.machineId, list);
+  }
+  return new Map(
+    [...grouped.entries()].map(([machineId, values]) => [machineId, average(values)]),
+  );
+}
+
 function buildMachineRows(
   pickups: PickupRow[],
   deliveries: DeliveryRow[],
+  openSupplyRequests: OpenSupplyRequestRow[],
+  stages: StageSamples,
   referenceNow: Date,
 ): OperationalDashboardMachineRow[] {
   const byMachine = new Map<
@@ -273,10 +316,7 @@ function buildMachineRows(
     }
   >();
 
-  const ensureMachine = (
-    machineId: string,
-    machine: PickupRow['machine'],
-  ) => {
+  const ensureMachine = (machineId: string, machine: MachineMeta) => {
     const existing = byMachine.get(machineId);
     if (existing) return existing;
     const created = {
@@ -304,6 +344,18 @@ function buildMachineRows(
     bucket.deliveryWaits.push(taskCycleDurationMs(task, referenceNow));
   }
 
+  // Aviso ainda sem pallet: a máquina já está em montagem no período.
+  for (const request of openSupplyRequests) {
+    ensureMachine(request.machineId, request.machine);
+  }
+
+  const assemblyByMachine = averageByMachine(stages.assembly);
+  const releaseByMachine = averageByMachine(stages.awaitingRelease);
+  const acceptByMachine = averageByMachine([
+    ...stages.acceptPickup,
+    ...stages.acceptDelivery,
+  ]);
+
   return [...byMachine.entries()]
     .map(([machine_id, row]) => ({
       machine_id,
@@ -314,13 +366,21 @@ function buildMachineRows(
       deliveries_total: row.deliveries_total,
       avg_pickup_wait_ms: average(row.pickupWaits),
       avg_delivery_wait_ms: average(row.deliveryWaits),
+      avg_assembly_ms: assemblyByMachine.get(machine_id) ?? null,
+      avg_awaiting_release_ms: releaseByMachine.get(machine_id) ?? null,
+      avg_until_accept_ms: acceptByMachine.get(machine_id) ?? null,
     }))
     .sort((a, b) => a.machine_name.localeCompare(b.machine_name, "pt-BR"));
+}
+
+function stageMetrics(samples: StageSample[]): OperationalDashboardWaitMetrics {
+  return buildWaitMetrics(samples.map((sample) => sample.ms));
 }
 
 function buildSnapshot(
   pickups: PickupRow[],
   deliveries: DeliveryRow[],
+  openSupplyRequests: OpenSupplyRequestRow[],
   completed: CompletedTaskTimes,
   referenceNow: Date,
 ): Omit<
@@ -346,18 +406,39 @@ function buildSnapshot(
   const pickupTotal = pickups.length;
   const deliveryTotal = deliveries.length;
 
+  const stages = collectStageSamples(
+    { deliveries, pickups, openSupplyRequests },
+    referenceNow,
+  );
+
   return {
     pickup_wait: buildWaitMetrics(pickupWaits),
     delivery_wait: buildWaitMetrics(deliveryWaits),
     operator_pickup_wait: buildWaitMetrics(operatorPickupWaits),
     operator_delivery_wait: buildWaitMetrics(operatorDeliveryWaits),
+    stage_times: {
+      assembly: stageMetrics(stages.assembly),
+      awaiting_release: stageMetrics(stages.awaitingRelease),
+      until_accept: stageMetrics([
+        ...stages.acceptPickup,
+        ...stages.acceptDelivery,
+      ]),
+      until_accept_pickup: stageMetrics(stages.acceptPickup),
+      until_accept_delivery: stageMetrics(stages.acceptDelivery),
+    },
     counts: {
       pickups: pickupTotal,
       deliveries: deliveryTotal,
       total: pickupTotal + deliveryTotal,
     },
     peak_slots: buildPeakSlots(completed),
-    machines: buildMachineRows(pickups, deliveries, referenceNow),
+    machines: buildMachineRows(
+      pickups,
+      deliveries,
+      openSupplyRequests,
+      stages,
+      referenceNow,
+    ),
   };
 }
 
@@ -382,7 +463,7 @@ export async function getOperationalDashboardSnapshot(options?: {
 
   const machineFilter = buildMachineScopeFilter({ machineId, sectorId });
 
-  const [pickups, deliveries, completed] = await Promise.all([
+  const [pickups, deliveries, openSupplyRequests, completed] = await Promise.all([
     prisma.pickupTask.findMany({
       where: {
         createdAt: { gte: rangeStart, lte: rangeEnd },
@@ -398,6 +479,9 @@ export async function getOperationalDashboardSnapshot(options?: {
         assignedOperatorId: true,
         completedAt: true,
         machine: { select: { id: true, name: true, assetNumber: true, pillar: true } },
+        linkedSupplyRequest: {
+          select: { deliveryTask: { select: { transportReadyAt: true } } },
+        },
       },
     }),
     prisma.deliveryTask.findMany({
@@ -417,14 +501,38 @@ export async function getOperationalDashboardSnapshot(options?: {
         assignedAt: true,
         assignedOperatorId: true,
         completedAt: true,
+        supplyAcceptedAt: true,
         preparedAt: true,
+        transportReadyAt: true,
+        operatorSupplyRequest: { select: { createdAt: true } },
+        machine: { select: { id: true, name: true, assetNumber: true, pillar: true } },
+      },
+    }),
+    // Avisos do operador da máquina que o abastecedor ainda não transformou em
+    // pallet: a montagem já começou a contar.
+    prisma.operatorMachineSupplyRequest.findMany({
+      where: {
+        status: OperatorMachineSupplyRequestStatus.OPEN,
+        deliveryTaskId: null,
+        createdAt: { gte: rangeStart, lte: rangeEnd },
+        ...machineFilter,
+      },
+      select: {
+        machineId: true,
+        createdAt: true,
         machine: { select: { id: true, name: true, assetNumber: true, pillar: true } },
       },
     }),
     findCompletedTaskTimes(rangeStart, rangeEnd, machineFilter),
   ]);
 
-  const metrics = buildSnapshot(pickups, deliveries, completed, referenceNow);
+  const metrics = buildSnapshot(
+    pickups,
+    deliveries,
+    openSupplyRequests,
+    completed,
+    referenceNow,
+  );
 
   return {
     now: referenceNow.toISOString(),

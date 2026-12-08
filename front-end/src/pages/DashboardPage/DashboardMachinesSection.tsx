@@ -3,7 +3,10 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Clock3,
+  Forklift,
+  Hourglass,
   Package,
+  PackageCheck,
   Timer,
   type LucideIcon,
 } from 'lucide-react';
@@ -89,6 +92,24 @@ function MachineMobileCard({
           label="Média entrega"
           value={formatDurationMs(machine.avg_delivery_wait_ms)}
         />
+        <MachineMobileStat
+          icon={PackageCheck}
+          iconWrapClass="bg-violet-100 text-violet-600"
+          label="Montagem do pallet"
+          value={formatDurationMs(machine.avg_assembly_ms)}
+        />
+        <MachineMobileStat
+          icon={Hourglass}
+          iconWrapClass="bg-orange-100 text-orange-600"
+          label="Aguard. liberação"
+          value={formatDurationMs(machine.avg_awaiting_release_ms)}
+        />
+        <MachineMobileStat
+          icon={Forklift}
+          iconWrapClass="bg-sky-100 text-sky-600"
+          label="Até o transporte acatar"
+          value={formatDurationMs(machine.avg_until_accept_ms)}
+        />
       </div>
     </div>
   );
@@ -109,8 +130,8 @@ export function DashboardMachinesSection({
           Por máquina
         </h2>
         <p className="mt-1 text-sm text-zinc-600">
-          Retiradas, entregas e tempo médio da criação até a conclusão da
-          tarefa.
+          Retiradas, entregas, tempo médio da criação até a conclusão e tempo
+          médio de cada etapa do fluxo.
         </p>
       </div>
 
@@ -130,7 +151,7 @@ export function DashboardMachinesSection({
       </div>
 
       <DataTableCard className="hidden min-w-0 border-0 shadow-sm md:block">
-        <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
+        <table className="w-full min-w-[64rem] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-zinc-200 bg-zinc-50/90">
               <th className="px-3 py-3 font-semibold text-zinc-700">Máquina</th>
@@ -158,12 +179,21 @@ export function DashboardMachinesSection({
               <th className="px-3 py-3 font-semibold text-zinc-700">
                 Média tempo entrega de paletes
               </th>
+              <th className="px-3 py-3 font-semibold text-zinc-700">
+                Média montagem do pallet
+              </th>
+              <th className="px-3 py-3 font-semibold text-zinc-700">
+                Média aguardando liberação
+              </th>
+              <th className="px-3 py-3 font-semibold text-zinc-700">
+                Média até o transporte acatar
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
+                <td colSpan={8} className="px-4 py-8 text-center text-zinc-500">
                   <EmptyStateMessage
                     title="Sem movimentações no período"
                     description="Não há tarefas registradas para os filtros selecionados."
@@ -194,6 +224,15 @@ export function DashboardMachinesSection({
                   </td>
                   <td className="px-3 py-3 tabular-nums text-zinc-700">
                     {formatDurationMs(machine.avg_delivery_wait_ms)}
+                  </td>
+                  <td className="px-3 py-3 tabular-nums text-zinc-700">
+                    {formatDurationMs(machine.avg_assembly_ms)}
+                  </td>
+                  <td className="px-3 py-3 tabular-nums text-zinc-700">
+                    {formatDurationMs(machine.avg_awaiting_release_ms)}
+                  </td>
+                  <td className="px-3 py-3 tabular-nums text-zinc-700">
+                    {formatDurationMs(machine.avg_until_accept_ms)}
                   </td>
                 </tr>
               ))

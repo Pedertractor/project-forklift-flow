@@ -38,6 +38,22 @@ export interface OperationalDashboardMachineRow {
   deliveries_total: number;
   avg_pickup_wait_ms: number | null;
   avg_delivery_wait_ms: number | null;
+  /** Montagem do pallet: aviso (ou registro) → pallet pronto. */
+  avg_assembly_ms: number | null;
+  /** Pallet pronto → máquina de destino liberada (ABASTECER). */
+  avg_awaiting_release_ms: number | null;
+  /** Disponível para o transporte → empilhadeirista/transpaleteira acatar. */
+  avg_until_accept_ms: number | null;
+}
+
+/** Tempos das etapas intermediárias do fluxo (micro tarefas). */
+export interface OperationalDashboardStageTimes {
+  assembly: OperationalDashboardWaitMetrics;
+  awaiting_release: OperationalDashboardWaitMetrics;
+  /** Retiradas e entregas juntas. */
+  until_accept: OperationalDashboardWaitMetrics;
+  until_accept_pickup: OperationalDashboardWaitMetrics;
+  until_accept_delivery: OperationalDashboardWaitMetrics;
 }
 
 export interface OperationalDashboardSnapshot {
@@ -50,6 +66,7 @@ export interface OperationalDashboardSnapshot {
   delivery_wait: OperationalDashboardWaitMetrics;
   operator_pickup_wait: OperationalDashboardWaitMetrics;
   operator_delivery_wait: OperationalDashboardWaitMetrics;
+  stage_times: OperationalDashboardStageTimes;
   counts: OperationalDashboardCounts;
   peak_slots: OperationalDashboardPeakSlot[];
   machines: OperationalDashboardMachineRow[];

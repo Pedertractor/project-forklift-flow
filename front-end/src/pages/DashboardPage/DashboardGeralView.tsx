@@ -3,6 +3,9 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Clock3,
+  Forklift,
+  Hourglass,
+  PackageCheck,
   PieChart as PieChartIcon,
   Timer,
   type LucideIcon,
@@ -36,7 +39,10 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart';
-import type { OperationalDashboardSnapshot } from '@/services/operational-dashboard-api';
+import type {
+  OperationalDashboardSnapshot,
+  OperationalDashboardWaitMetrics,
+} from '@/services/operational-dashboard-api';
 
 type DashboardGeralViewProps = {
   data: OperationalDashboardSnapshot | undefined;
@@ -120,6 +126,74 @@ function KpiCard({
         </div>
       </div>
     </Card>
+  );
+}
+
+function stageSampleLabel(
+  metrics: OperationalDashboardWaitMetrics,
+  noun: [singular: string, plural: string],
+) {
+  if (metrics.sample_size === 0) return 'Sem registros no período';
+  return `Base: ${metrics.sample_size} ${
+    metrics.sample_size === 1 ? noun[0] : noun[1]
+  }`;
+}
+
+function DashboardStageTimesSection({
+  stageTimes,
+}: {
+  stageTimes: OperationalDashboardSnapshot['stage_times'];
+}) {
+  return (
+    <section aria-labelledby="dashboard-stage-times-heading">
+      <div className="mb-3 min-w-0">
+        <h2
+          id="dashboard-stage-times-heading"
+          className="m-0 text-base font-semibold text-zinc-900"
+        >
+          Etapas do fluxo
+        </h2>
+        <p className="mt-1 text-sm text-zinc-600">
+          Quanto tempo, em média, cada etapa leva entre o pedido e o transporte.
+          Etapas em andamento contam até agora.
+        </p>
+      </div>
+
+      <div className="auto-rows-fr grid w-full grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
+        <KpiCard
+          icon={PackageCheck}
+          label="Tempo médio — montagem do pallet"
+          value={formatDuration(stageTimes.assembly.avg_wait_ms)}
+          subline={`Do pedido ao pallet pronto · ${stageSampleLabel(
+            stageTimes.assembly,
+            ['pallet', 'pallets'],
+          )}`}
+        />
+        <KpiCard
+          icon={Hourglass}
+          label="Tempo médio — aguardando liberação da máquina"
+          value={formatDuration(stageTimes.awaiting_release.avg_wait_ms)}
+          subline={`Do pallet pronto à máquina em abastecer · ${stageSampleLabel(
+            stageTimes.awaiting_release,
+            ['pallet', 'pallets'],
+          )}`}
+        />
+        <KpiCard
+          icon={Forklift}
+          label="Tempo médio — até o transporte acatar"
+          value={formatDuration(stageTimes.until_accept.avg_wait_ms)}
+          subline={
+            stageTimes.until_accept.sample_size === 0
+              ? 'Sem registros no período'
+              : `Retiradas ${formatDuration(
+                  stageTimes.until_accept_pickup.avg_wait_ms,
+                )} · Entregas ${formatDuration(
+                  stageTimes.until_accept_delivery.avg_wait_ms,
+                )}`
+          }
+        />
+      </div>
+    </section>
   );
 }
 
@@ -371,6 +445,8 @@ export function DashboardGeralView({
               </p>
             </aside>
           </div>
+
+          <DashboardStageTimesSection stageTimes={data.stage_times} />
         </div>
       ) : null}
     </>

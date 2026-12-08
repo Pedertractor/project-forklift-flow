@@ -30,8 +30,8 @@ export function DashboardGeralPage() {
           Visão geral
         </h1>
         <p className="mt-1 max-w-2xl text-sm leading-relaxed text-zinc-600">
-          Tempo médio da criação até a conclusão, volume de retiradas e
-          entregas, e picos por horário do dia
+          Tempo médio da criação até a conclusão, tempo de cada etapa do
+          fluxo, volume de retiradas e entregas, e picos por horário do dia
           {formattedDate ? (
             <>
               {' '}
