@@ -1,4 +1,5 @@
 import { MachineMetaText } from '@/components/machines/MachineMetaText';
+import { Button } from '@/components/ui/brand-button';
 import { PrismaCube } from '@/components/operator-moviment/prisma-cube';
 import { DataTableCard } from '@/components/ui/table';
 import {
@@ -17,6 +18,7 @@ import {
   Clock3,
   Factory,
   User,
+  XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { EmptyStateMessage } from '@/components/empty-state-message/empty-state-message';
@@ -108,100 +110,155 @@ function MobileStat({
   );
 }
 
+/** Botão compacto de cancelar da linha (não abre o detalhe). */
+function CancelRowButton({
+  row,
+  disabled,
+  onCancel,
+}: {
+  row: ReplenishmentRequestListItem;
+  disabled: boolean;
+  onCancel: (row: ReplenishmentRequestListItem) => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="h-8 gap-1.5 border-red-200 px-2.5 text-xs text-red-700 hover:bg-red-50"
+      disabled={disabled}
+      aria-label={`Cancelar solicitação para ${row.destination.name}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onCancel(row);
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <XCircle className="size-3.5" aria-hidden />
+      Cancelar
+    </Button>
+  );
+}
+
 function ReplenishmentRequestMobileCard({
   row,
   showHistoryColumns,
   onRowClick,
+  cancelable,
+  cancelDisabled,
+  onCancelRow,
 }: {
   row: ReplenishmentRequestListItem;
   showHistoryColumns: boolean;
   onRowClick: (row: ReplenishmentRequestListItem) => void;
+  cancelable: boolean;
+  cancelDisabled: boolean;
+  onCancelRow?: (row: ReplenishmentRequestListItem) => void;
 }) {
   const isCritical = row.priorityLevel === 'VERY_HIGH';
 
   return (
-    <button
-      type="button"
-      onClick={() => onRowClick(row)}
-      aria-label={`Ver detalhe da solicitação para ${row.destination.name}`}
-      className="flex w-full flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 text-left shadow-sm transition-colors hover:bg-zinc-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
-            <Factory className="size-5" aria-hidden />
-          </span>
-          <div className="min-w-0">
-            <p className="m-0 truncate text-sm font-semibold text-zinc-900">
-              {row.destination.name}
-            </p>
-            <MachineMetaText
-              assetNumber={row.destination.assetNumber}
-              pillar={row.destination.pillar}
-            />
-            <p className="m-0 truncate text-xs text-zinc-500">
-              {row.destination.sector.typeSector}
-            </p>
+    <div className="flex w-full flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm transition-colors hover:bg-zinc-50/80">
+      <button
+        type="button"
+        onClick={() => onRowClick(row)}
+        aria-label={`Ver detalhe da solicitação para ${row.destination.name}`}
+        className="flex w-full flex-col gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+              <Factory className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="m-0 truncate text-sm font-semibold text-zinc-900">
+                {row.destination.name}
+              </p>
+              <MachineMetaText
+                assetNumber={row.destination.assetNumber}
+                pillar={row.destination.pillar}
+              />
+              <p className="m-0 truncate text-xs text-zinc-500">
+                {row.destination.sector.typeSector}
+              </p>
+            </div>
           </div>
-        </div>
-        <span
-          className={cn(
-            'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset',
-            requestStatusPillClass(row.status),
-          )}
-        >
-          {row.status === 'COMPLETED' ? (
-            <CheckIcon className="size-3.5" aria-hidden />
-          ) : null}
-          {requestStatusLabel(row.status)}
-        </span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <MobileStat label="Prisma">
-          <PrismaCube value={row.movementCube} className="mt-0.5 h-auto w-10" />
-        </MobileStat>
-        <MobileStat
-          iconSrc={replenishmentMovimentTypeIconPath(row.typeMovimentPallet)}
-          label="Tipo mov."
-        >
-          {movementTypeLabel(row.typeMovimentPallet)}
-        </MobileStat>
-        <MobileStat
-          icon={AlertTriangle}
-          iconClass={isCritical ? 'text-red-500' : undefined}
-          label="Crítico"
-        >
           <span
-            className={
-              isCritical ? 'font-semibold text-red-600' : 'text-zinc-500'
-            }
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset',
+              requestStatusPillClass(row.status),
+            )}
           >
-            {isCritical ? 'Sim' : 'Não'}
+            {row.status === 'COMPLETED' ? (
+              <CheckIcon className="size-3.5" aria-hidden />
+            ) : null}
+            {requestStatusLabel(row.status)}
           </span>
-        </MobileStat>
-        {!showHistoryColumns ? (
-          <MobileStat icon={Clock3} label="Solicitado">
-            {formatTaskDate(row.createdAt)}
-          </MobileStat>
-        ) : null}
-        {showHistoryColumns ? (
-          <MobileStat icon={User} label="Solicitante">
-            <span className="truncate">{row.requestedBy.name}</span>
-          </MobileStat>
-        ) : null}
-        {showHistoryColumns ? (
-          <MobileStat icon={Clock3} label="Atualizado">
-            {formatTaskDate(row.updatedAt)}
-          </MobileStat>
-        ) : null}
-      </div>
+        </div>
 
-      <span className="flex items-center justify-end gap-1 text-xs font-medium text-brand">
-        Ver detalhe
-        <ChevronRight className="size-4" aria-hidden />
-      </span>
-    </button>
+        <div className="grid grid-cols-2 gap-2">
+          <MobileStat label="Prisma">
+            <PrismaCube
+              value={row.movementCube}
+              className="mt-0.5 h-auto w-10"
+            />
+          </MobileStat>
+          <MobileStat
+            iconSrc={replenishmentMovimentTypeIconPath(row.typeMovimentPallet)}
+            label="Tipo mov."
+          >
+            {movementTypeLabel(row.typeMovimentPallet)}
+          </MobileStat>
+          <MobileStat
+            icon={AlertTriangle}
+            iconClass={isCritical ? 'text-red-500' : undefined}
+            label="Crítico"
+          >
+            <span
+              className={
+                isCritical ? 'font-semibold text-red-600' : 'text-zinc-500'
+              }
+            >
+              {isCritical ? 'Sim' : 'Não'}
+            </span>
+          </MobileStat>
+          {!showHistoryColumns ? (
+            <MobileStat icon={Clock3} label="Solicitado">
+              {formatTaskDate(row.createdAt)}
+            </MobileStat>
+          ) : null}
+          {showHistoryColumns ? (
+            <MobileStat icon={User} label="Solicitante">
+              <span className="truncate">{row.requestedBy.name}</span>
+            </MobileStat>
+          ) : null}
+          {showHistoryColumns ? (
+            <MobileStat icon={Clock3} label="Atualizado">
+              {formatTaskDate(row.updatedAt)}
+            </MobileStat>
+          ) : null}
+        </div>
+      </button>
+
+      <div className="flex items-center justify-between gap-2">
+        {cancelable && onCancelRow ? (
+          <CancelRowButton
+            row={row}
+            disabled={cancelDisabled}
+            onCancel={onCancelRow}
+          />
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          onClick={() => onRowClick(row)}
+          className="flex items-center gap-1 rounded-md text-xs font-medium text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+        >
+          Ver detalhe
+          <ChevronRight className="size-4" aria-hidden />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -213,6 +270,10 @@ type ReplenishmentRequestsTableProps = {
   isLoading: boolean;
   emptyMessage: string;
   onRowClick: (row: ReplenishmentRequestListItem) => void;
+  /** Quando informado, mostra o botão Cancelar nas linhas canceláveis. */
+  onCancelRow?: (row: ReplenishmentRequestListItem) => void;
+  canCancelRow?: (row: ReplenishmentRequestListItem) => boolean;
+  cancelDisabled?: boolean;
 };
 
 export function ReplenishmentRequestsTable({
@@ -221,9 +282,15 @@ export function ReplenishmentRequestsTable({
   isLoading,
   emptyMessage,
   onRowClick,
+  onCancelRow,
+  canCancelRow,
+  cancelDisabled = false,
 }: ReplenishmentRequestsTableProps) {
   const showHistoryColumns = variant === 'history';
-  const colSpan = showHistoryColumns ? 7 : 5;
+  const showActions = Boolean(onCancelRow);
+  const colSpan = (showHistoryColumns ? 7 : 5) + (showActions ? 1 : 0);
+  const isCancelable = (row: ReplenishmentRequestListItem) =>
+    Boolean(onCancelRow) && (canCancelRow ? canCancelRow(row) : true);
 
   return (
     <>
@@ -246,6 +313,9 @@ export function ReplenishmentRequestsTable({
                 row={row}
                 showHistoryColumns={showHistoryColumns}
                 onRowClick={onRowClick}
+                cancelable={isCancelable(row)}
+                cancelDisabled={cancelDisabled}
+                onCancelRow={onCancelRow}
               />
             ))
           )}
@@ -256,130 +326,148 @@ export function ReplenishmentRequestsTable({
       <DataTableCard
         className={showHistoryColumns ? 'min-w-0' : 'hidden min-w-0 md:block'}
       >
-      <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-zinc-200 bg-zinc-50/90">
-            <th className="px-3 py-3 font-semibold text-zinc-700">Destino</th>
-            <th className="px-3 py-3 font-semibold text-zinc-700">Prisma</th>
-            {showHistoryColumns ? (
+        <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-zinc-200 bg-zinc-50/90">
+              <th className="px-3 py-3 font-semibold text-zinc-700">Destino</th>
+              <th className="px-3 py-3 font-semibold text-zinc-700">Prisma</th>
+              {showHistoryColumns ? (
+                <th className="px-3 py-3 font-semibold text-zinc-700">
+                  Solicitante
+                </th>
+              ) : null}
               <th className="px-3 py-3 font-semibold text-zinc-700">
-                Solicitante
+                Tipo mov.
               </th>
-            ) : null}
-            <th className="px-3 py-3 font-semibold text-zinc-700">Tipo mov.</th>
-            <th className="px-3 py-3 font-semibold text-zinc-700">Crítico</th>
-            <th className="px-3 py-3 font-semibold text-zinc-700">Status</th>
-            {showHistoryColumns ? (
-              <th className="px-3 py-3 font-semibold text-zinc-700">
-                Atualizado
-              </th>
-            ) : null}
-          </tr>
-        </thead>
-        <tbody>
-          {isLoading ? (
-            <tr>
-              <td
-                colSpan={colSpan}
-                className="px-4 py-8 text-zinc-500"
-              >
-                <div className="flex items-center justify-center">
-                  <AccordionLoader />
-                </div>
-              </td>
+              <th className="px-3 py-3 font-semibold text-zinc-700">Crítico</th>
+              <th className="px-3 py-3 font-semibold text-zinc-700">Status</th>
+              {showHistoryColumns ? (
+                <th className="px-3 py-3 font-semibold text-zinc-700">
+                  Atualizado
+                </th>
+              ) : null}
+              {showActions ? (
+                <th className="px-3 py-3">
+                  <span className="sr-only">Ações</span>
+                </th>
+              ) : null}
             </tr>
-          ) : rows.length === 0 ? (
-            <tr>
-              <td
-                colSpan={colSpan}
-                className="px-4 py-8 text-center text-zinc-500"
-              >
-                <EmptyStateMessage title={emptyMessage} />
-              </td>
-            </tr>
-          ) : (
-            rows.map((row) => (
-              <tr
-                key={row.id}
-                className="cursor-pointer border-b border-zinc-100 transition-colors last:border-0 hover:bg-zinc-50/80 focus-visible:bg-zinc-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/30"
-                tabIndex={0}
-                role="button"
-                aria-label={`Ver detalhe da solicitação para ${row.destination.name}`}
-                onClick={() => onRowClick(row)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onRowClick(row);
-                  }
-                }}
-              >
-                <td className="px-3 py-3">
-                  <div className="font-medium text-zinc-900">
-                    {row.destination.name}
-                  </div>
-                  <MachineMetaText
-                    assetNumber={row.destination.assetNumber}
-                    pillar={row.destination.pillar}
-                  />
-                  <div className="text-xs text-zinc-500">
-                    {row.destination.sector.typeSector}
+          </thead>
+          <tbody>
+            {isLoading ? (
+              <tr>
+                <td colSpan={colSpan} className="px-4 py-8 text-zinc-500">
+                  <div className="flex items-center justify-center">
+                    <AccordionLoader />
                   </div>
                 </td>
-                <td className="px-3 py-2">
-                  <PrismaCube value={row.movementCube} className="h-auto w-11" />
-                </td>
-                {showHistoryColumns ? (
-                  <td className="px-3 py-3 text-zinc-700">
-                    {row.requestedBy.name}
-                  </td>
-                ) : null}
-                <td className="px-3 py-3 text-zinc-700">
-                  <span className="flex items-center gap-2">
-                    <img
-                      src={replenishmentMovimentTypeIconPath(
-                        row.typeMovimentPallet,
-                      )}
-                      alt=""
-                      aria-hidden
-                      className="size-4 shrink-0 object-contain"
-                    />
-                    {movementTypeLabel(row.typeMovimentPallet)}
-                  </span>
-                </td>
-                <td className="px-3 py-3 text-zinc-700">
-                  <p
-                    className={
-                      row.priorityLevel === 'VERY_HIGH'
-                        ? 'font-semibold text-red-600'
-                        : 'text-zinc-500'
-                    }
-                  >
-                    {row.priorityLevel === 'VERY_HIGH' ? 'Sim' : 'Não'}
-                  </p>
-                </td>
-                <td className="px-3 py-3 text-zinc-700">
-                  <p
-                    className={cn(
-                      'flex items-center gap-2',
-                      requestStatusColorClass(row.status),
-                    )}
-                  >
-                    {row.status === 'COMPLETED' ? (
-                      <CheckIcon className="h-4 w-4" aria-hidden />
-                    ) : null}
-                    {requestStatusLabel(row.status)}
-                  </p>
-                </td>
-                {showHistoryColumns ? (
-                  <td className="whitespace-nowrap px-3 py-3 text-zinc-600">
-                    {formatTaskDate(row.updatedAt)}
-                  </td>
-                ) : null}
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            ) : rows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={colSpan}
+                  className="px-4 py-8 text-center text-zinc-500"
+                >
+                  <EmptyStateMessage title={emptyMessage} />
+                </td>
+              </tr>
+            ) : (
+              rows.map((row) => (
+                <tr
+                  key={row.id}
+                  className="cursor-pointer border-b border-zinc-100 transition-colors last:border-0 hover:bg-zinc-50/80 focus-visible:bg-zinc-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/30"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Ver detalhe da solicitação para ${row.destination.name}`}
+                  onClick={() => onRowClick(row)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onRowClick(row);
+                    }
+                  }}
+                >
+                  <td className="px-3 py-3">
+                    <div className="font-medium text-zinc-900">
+                      {row.destination.name}
+                    </div>
+                    <MachineMetaText
+                      assetNumber={row.destination.assetNumber}
+                      pillar={row.destination.pillar}
+                    />
+                    <div className="text-xs text-zinc-500">
+                      {row.destination.sector.typeSector}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <PrismaCube
+                      value={row.movementCube}
+                      className="h-auto w-11"
+                    />
+                  </td>
+                  {showHistoryColumns ? (
+                    <td className="px-3 py-3 text-zinc-700">
+                      {row.requestedBy.name}
+                    </td>
+                  ) : null}
+                  <td className="px-3 py-3 text-zinc-700">
+                    <span className="flex items-center gap-2">
+                      <img
+                        src={replenishmentMovimentTypeIconPath(
+                          row.typeMovimentPallet,
+                        )}
+                        alt=""
+                        aria-hidden
+                        className="size-4 shrink-0 object-contain"
+                      />
+                      {movementTypeLabel(row.typeMovimentPallet)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-zinc-700">
+                    <p
+                      className={
+                        row.priorityLevel === 'VERY_HIGH'
+                          ? 'font-semibold text-red-600'
+                          : 'text-zinc-500'
+                      }
+                    >
+                      {row.priorityLevel === 'VERY_HIGH' ? 'Sim' : 'Não'}
+                    </p>
+                  </td>
+                  <td className="px-3 py-3 text-zinc-700">
+                    <p
+                      className={cn(
+                        'flex items-center gap-2',
+                        requestStatusColorClass(row.status),
+                      )}
+                    >
+                      {row.status === 'COMPLETED' ? (
+                        <CheckIcon className="h-4 w-4" aria-hidden />
+                      ) : null}
+                      {requestStatusLabel(row.status)}
+                    </p>
+                  </td>
+                  {showHistoryColumns ? (
+                    <td className="whitespace-nowrap px-3 py-3 text-zinc-600">
+                      {formatTaskDate(row.updatedAt)}
+                    </td>
+                  ) : null}
+                  {showActions ? (
+                    <td className="px-3 py-3 text-right">
+                      {isCancelable(row) && onCancelRow ? (
+                        <CancelRowButton
+                          row={row}
+                          disabled={cancelDisabled}
+                          onCancel={onCancelRow}
+                        />
+                      ) : null}
+                    </td>
+                  ) : null}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </DataTableCard>
     </>
   );

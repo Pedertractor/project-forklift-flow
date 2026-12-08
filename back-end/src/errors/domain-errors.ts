@@ -136,6 +136,15 @@ export class DeliveryTaskNotEditableError extends Error {
   }
 }
 
+export class DeliveryTaskCannotBeCanceledBySupplyError extends Error {
+  constructor(
+    message = 'O transporte ja aceitou esta entrega; nao e possivel cancelar.',
+  ) {
+    super(message)
+    this.name = 'DeliveryTaskCannotBeCanceledBySupplyError'
+  }
+}
+
 export class PickupTaskNotFoundError extends Error {
   constructor(message = 'Tarefa de retirada nao encontrada.') {
     super(message)

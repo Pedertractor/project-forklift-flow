@@ -128,8 +128,8 @@ export function ReplenishmentRequestsPageView(
     setCreateOpen,
     editRow,
     setEditRow,
-    deleteRow,
-    setDeleteRow,
+    cancelRow,
+    setCancelRow,
     detailRow,
     setDetailRow,
     destinationId,
@@ -152,11 +152,11 @@ export function ReplenishmentRequestsPageView(
     openEdit,
     createMut,
     updateMut,
-    deleteMut,
+    cancelMut,
     busy,
     createError,
     updateError,
-    canDeleteRequest,
+    canCancelRequest,
     canEditRequest,
     forklifts,
     palletTrucks,
@@ -358,6 +358,9 @@ export function ReplenishmentRequestsPageView(
             isLoading={listQuery.isLoading}
             emptyMessage="Nenhuma solicitação em aberto neste filtro."
             onRowClick={setDetailRow}
+            onCancelRow={setCancelRow}
+            canCancelRow={canCancelRequest}
+            cancelDisabled={!apiReady || busy}
           />
         </section>
       </div>
@@ -535,27 +538,28 @@ export function ReplenishmentRequestsPageView(
       </SimpleModal>
 
       <SimpleModal
-        open={Boolean(deleteRow)}
-        title="Excluir solicitação"
+        open={Boolean(cancelRow)}
+        title="Cancelar solicitação"
         description={
-          deleteRow
-            ? `Confirma a exclusão do pedido do prisma «${deleteRow.movementCube}» para ${deleteRow.destination.name}?`
+          cancelRow
+            ? `A solicitação do prisma ${cancelRow.movementCube} para a ${cancelRow.destination.name} será cancelada, junto com o pedido de abastecimento feito pelo operador da máquina. Essa ação não pode ser desfeita.`
             : undefined
         }
-        onClose={() => (!busy ? setDeleteRow(null) : undefined)}
+        onClose={() => (!busy ? setCancelRow(null) : undefined)}
         footer={
           <ModalActions
-            onCancel={() => !busy && setDeleteRow(null)}
-            submitLabel={busy ? 'Excluindo…' : 'Excluir'}
+            onCancel={() => !busy && setCancelRow(null)}
+            cancelLabel="Voltar"
+            submitLabel={busy ? 'Cancelando…' : 'Cancelar solicitação'}
             disabled={busy}
             danger
-            onSubmit={() => deleteRow && deleteMut.mutate(deleteRow.id)}
+            onSubmit={() => cancelRow && cancelMut.mutate(cancelRow.id)}
           />
         }
       >
-        {deleteMut.error instanceof Error ? (
+        {cancelMut.error instanceof Error ? (
           <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-            {deleteMut.error.message}
+            {cancelMut.error.message}
           </p>
         ) : null}
       </SimpleModal>
@@ -580,7 +584,7 @@ export function ReplenishmentRequestsPageView(
                 Editar
               </Button>
             ) : null}
-            {detailRow && canDeleteRequest(detailRow) ? (
+            {detailRow && canCancelRequest(detailRow) ? (
               <Button
                 type="button"
                 variant="outline"
@@ -589,10 +593,10 @@ export function ReplenishmentRequestsPageView(
                 onClick={() => {
                   const row = detailRow;
                   setDetailRow(null);
-                  setDeleteRow(row);
+                  setCancelRow(row);
                 }}
               >
-                Excluir
+                Cancelar solicitação
               </Button>
             ) : null}
             <Button

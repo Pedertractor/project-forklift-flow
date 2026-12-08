@@ -165,8 +165,21 @@ export async function updateReplenishmentRequest(
   return mapDeliveryTaskToListItem(res.task);
 }
 
-export async function deleteReplenishmentRequest(_id: string): Promise<void> {
-  throw new Error('Exclusão de tarefas de entrega não está disponível na API.');
+/**
+ * Abastecedor cancela o pallet montado enquanto o transporte não aceitou.
+ * Cancela também o pedido do operador da máquina atendido por ele.
+ */
+export async function cancelReplenishmentRequest(
+  id: string,
+): Promise<ReplenishmentRequestListItem> {
+  const res = await apiAuthFetch<{ task: DeliveryTaskListItem }>(
+    API_ENDPOINTS.DELIVERY_TASKS.CANCEL(id),
+    { method: 'POST' },
+  );
+  if (!res?.task) {
+    throw new Error('Resposta inválida ao cancelar solicitação.');
+  }
+  return mapDeliveryTaskToListItem(res.task);
 }
 
 export async function markReplenishmentPalletReady(

@@ -7,7 +7,7 @@ import { useAuthenticatedApiReady } from '@/hooks/useAuthenticatedApiReady';
 import { resolveDashboardQueryDates } from '@/pages/DashboardPage/dashboard-date-utils';
 import {
   createReplenishmentRequest,
-  deleteReplenishmentRequest,
+  cancelReplenishmentRequest,
   fetchPendingPreparationRequests,
   fetchReplenishmentRequests,
   updateReplenishmentRequest,
@@ -36,17 +36,19 @@ function useApiReady(): boolean {
   return useAuthenticatedApiReady();
 }
 
-function canDeleteRequest(_row: ReplenishmentRequestListItem): boolean {
-  return false;
+/** Ainda não aceita pelo transporte (inclui pallet já pronto no recebimento). */
+const BEFORE_TRANSPORT_STATUSES = new Set<RequestStatusValue>([
+  'CREATED',
+  'AWAITING_PREPARATION',
+  'PALLET_READY',
+]);
+
+function canCancelRequest(row: ReplenishmentRequestListItem): boolean {
+  return BEFORE_TRANSPORT_STATUSES.has(row.status);
 }
 
 function canEditRequest(row: ReplenishmentRequestListItem): boolean {
-  const EDITABLE_STATUSES = new Set<RequestStatusValue>([
-    'CREATED',
-    'AWAITING_PREPARATION',
-    'PALLET_READY',
-  ]);
-  return EDITABLE_STATUSES.has(row.status);
+  return BEFORE_TRANSPORT_STATUSES.has(row.status);
 }
 
 const QUEUE_STATUSES_FOR_TRANSPORT = new Set([
@@ -216,7 +218,7 @@ export function useReplenishmentRequestsPage() {
   const [editRow, setEditRow] = useState<ReplenishmentRequestListItem | null>(
     null,
   );
-  const [deleteRow, setDeleteRow] =
+  const [cancelRow, setCancelRow] =
     useState<ReplenishmentRequestListItem | null>(null);
   const [detailRow, setDetailRow] =
     useState<ReplenishmentRequestListItem | null>(null);
@@ -369,8 +371,8 @@ export function useReplenishmentRequestsPage() {
     onError: toastApiError,
   });
 
-  const deleteMut = useMutation({
-    mutationFn: async (id: string) => deleteReplenishmentRequest(id),
+  const cancelMut = useMutation({
+    mutationFn: async (id: string) => cancelReplenishmentRequest(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ['machine-replenishment-requests'],
@@ -381,8 +383,8 @@ export function useReplenishmentRequestsPage() {
       void queryClient.invalidateQueries({
         queryKey: [...OPERATOR_MACHINE_TASKS_QUERY_KEY],
       });
-      setDeleteRow(null);
-      toast.success('Solicitação excluída.');
+      setCancelRow(null);
+      toast.success('Solicitação cancelada.');
     },
     onError: toastApiError,
   });
@@ -390,7 +392,7 @@ export function useReplenishmentRequestsPage() {
   const busy =
     createMut.isPending ||
     updateMut.isPending ||
-    deleteMut.isPending ||
+    cancelMut.isPending ||
     createToolingMut.isPending ||
     updateToolingMut.isPending ||
     deleteToolingMut.isPending;
@@ -432,8 +434,8 @@ export function useReplenishmentRequestsPage() {
     setCreateOpen,
     editRow,
     setEditRow,
-    deleteRow,
-    setDeleteRow,
+    cancelRow,
+    setCancelRow,
     detailRow,
     setDetailRow,
     destinationId,
@@ -468,11 +470,11 @@ export function useReplenishmentRequestsPage() {
     openEdit,
     createMut,
     updateMut,
-    deleteMut,
+    cancelMut,
     busy,
     createError,
     updateError,
-    canDeleteRequest,
+    canCancelRequest,
     canEditRequest,
   };
 }

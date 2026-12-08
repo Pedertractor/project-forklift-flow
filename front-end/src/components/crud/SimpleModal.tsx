@@ -88,12 +88,15 @@ export function SimpleModal({
 
 export function ModalActions({
   onCancel,
+  cancelLabel = 'Cancelar',
   submitLabel,
   onSubmit,
   disabled,
   danger,
 }: {
   onCancel: () => void;
+  /** Rótulo do botão que fecha sem confirmar (padrão: «Cancelar»). */
+  cancelLabel?: string;
   submitLabel: string;
   onSubmit: () => void;
   disabled?: boolean;
@@ -107,7 +110,7 @@ export function ModalActions({
         className="w-full sm:w-auto"
         onClick={onCancel}
       >
-        Cancelar
+        {cancelLabel}
       </Button>
       <Button
         type="button"

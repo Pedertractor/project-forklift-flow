@@ -45,6 +45,8 @@ export const API_ENDPOINTS = {
     BY_ID: (taskId: string) => `/delivery-tasks/${encodeURIComponent(taskId)}`,
     MARK_PREPARED: (taskId: string) =>
       `/delivery-tasks/${encodeURIComponent(taskId)}/mark-prepared`,
+    CANCEL: (taskId: string) =>
+      `/delivery-tasks/${encodeURIComponent(taskId)}/cancel`,
   },
   OPERATOR_MACHINE: {
     MY_MACHINE: '/operator-machine/my-machine',

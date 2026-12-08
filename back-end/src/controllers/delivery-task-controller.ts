@@ -1,12 +1,14 @@
 import type { RouteHandlerMethod } from 'fastify'
 import { TypeMovimentPallet } from '../generated/prisma/enums.js'
 import {
+  DeliveryTaskCannotBeCanceledBySupplyError,
   DeliveryTaskNotEditableError,
   DeliveryTaskNotFoundError,
   MachineNotFoundError,
   OperatorWithoutSectorError,
 } from '../errors/domain-errors.js'
 import {
+  cancelDeliveryTaskBySupply,
   createDeliveryTask,
   getDeliveryTaskById,
   listDeliveryTasks,
@@ -193,6 +195,29 @@ export const patchDeliveryTask: RouteHandlerMethod = async (request, reply) => {
     }
     if (error instanceof Error && error.message.includes('Informe')) {
       return reply.status(400).send({ error: error.message })
+    }
+    throw error
+  }
+}
+
+/** Abastecedor cancela o pallet montado (e o pedido do operador da máquina). */
+export const postCancelDeliveryTaskBySupply: RouteHandlerMethod = async (
+  request,
+  reply,
+) => {
+  const { taskId } = request.params as { taskId?: string }
+  if (!taskId) {
+    return reply.status(400).send({ error: 'taskId invalido.' })
+  }
+  try {
+    const task = await cancelDeliveryTaskBySupply(taskId)
+    return reply.send({ task })
+  } catch (error) {
+    if (error instanceof DeliveryTaskNotFoundError) {
+      return reply.status(404).send({ error: error.message })
+    }
+    if (error instanceof DeliveryTaskCannotBeCanceledBySupplyError) {
+      return reply.status(409).send({ error: error.message })
     }
     throw error
   }

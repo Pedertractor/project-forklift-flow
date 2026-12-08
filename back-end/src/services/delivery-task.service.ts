@@ -4,17 +4,22 @@ import { operatorMovimentPalletWsConnectedUserIds } from '../ws/operator-movimen
 import {
   IsOperating,
   MachineTaskStatus,
+  MovimentPalletTripSuggestionStatus,
   OperatorMachineSupplyRequestStatus,
   TypeMovimentPallet,
 } from '../generated/prisma/enums.js'
 import { pickupTaskRepository } from '../repositories/pickup-task.repository.js'
 import {
+  DeliveryTaskCannotBeCanceledBySupplyError,
   DeliveryTaskNotEditableError,
   DeliveryTaskNotFoundError,
   MachineNotFoundError,
   OperatorWithoutSectorError,
 } from '../errors/domain-errors.js'
-import { deliveryTaskRepository } from '../repositories/delivery-task.repository.js'
+import {
+  deliveryTaskListInclude,
+  deliveryTaskRepository,
+} from '../repositories/delivery-task.repository.js'
 import { operatorMachineSupplyRequestRepository } from '../repositories/operator-machine-supply-request.repository.js'
 import { machineRepository } from '../repositories/machine.repository.js'
 import { userRepository } from '../repositories/user.repository.js'
@@ -26,9 +31,11 @@ import {
 } from './trip-suggestion-sync.service.js'
 import {
   operatorMovimentPalletWsBroadcastDeliveryTaskCreated,
+  operatorMovimentPalletWsBroadcastOperatorSupplyRequestCanceled,
   operatorMovimentPalletWsBroadcastQueueUpdated,
   operatorMovimentPalletWsBroadcastTripSuggestionsUpdated,
   operatorMovimentPalletWsNotifyDeliveryTaskChange,
+  operatorMovimentPalletWsNotifyPickupTaskChange,
 } from '../ws/operator-moviment-pallet-ws.hub.js'
 
 export type CreateDeliveryTaskInput = {
@@ -269,6 +276,136 @@ export async function markDeliveryTaskPrepared(taskId: string) {
   }
 
   return updated
+}
+
+/**
+ * Abastecedor cancela um pallet que ele montou (ex.: preencheu errado),
+ * enquanto o transporte ainda não aceitou a entrega (CREATED, sem operador) —
+ * mesmo já pronto no recebimento. Cancela também o pedido de abastecimento do
+ * operador da máquina atendido por esta entrega; se esse pedido tinha uma
+ * retirada amarrada (ainda não aceita), ela perde o vínculo e segue avulsa.
+ */
+export async function cancelDeliveryTaskBySupply(taskId: string) {
+  const current = await deliveryTaskRepository.findById(taskId)
+  if (!current) {
+    throw new DeliveryTaskNotFoundError()
+  }
+
+  const now = new Date()
+  const { canceled, releasedPickupIds } = await prisma.$transaction(
+    async (tx) => {
+      // Condição no próprio UPDATE: um aceite concorrente do transporte vence.
+      const { count } = await tx.deliveryTask.updateMany({
+        where: {
+          id: taskId,
+          status: MachineTaskStatus.CREATED,
+          assignedOperatorId: null,
+        },
+        data: { status: MachineTaskStatus.CANCELED, statusSince: now },
+      })
+      if (count !== 1) {
+        const latest = await tx.deliveryTask.findUnique({
+          where: { id: taskId },
+          select: { status: true },
+        })
+        throw new DeliveryTaskCannotBeCanceledBySupplyError(
+          latest?.status === MachineTaskStatus.CANCELED
+            ? 'Esta entrega ja foi cancelada.'
+            : latest?.status === MachineTaskStatus.COMPLETED
+              ? 'Esta entrega ja foi concluida; nao e possivel cancelar.'
+              : undefined,
+        )
+      }
+
+      await tx.movimentPalletTripSuggestion.updateMany({
+        where: {
+          deliverTaskId: taskId,
+          status: MovimentPalletTripSuggestionStatus.OPEN,
+        },
+        data: { status: MovimentPalletTripSuggestionStatus.EXPIRED },
+      })
+
+      const supplies = await tx.operatorMachineSupplyRequest.findMany({
+        where: {
+          deliveryTaskId: taskId,
+          status: {
+            in: [
+              OperatorMachineSupplyRequestStatus.OPEN,
+              OperatorMachineSupplyRequestStatus.FULFILLED,
+            ],
+          },
+        },
+        select: { id: true },
+      })
+      const supplyIds = supplies.map((s) => s.id)
+
+      const releasable = await tx.pickupTask.findMany({
+        where: {
+          linkedSupplyRequestId: { in: supplyIds },
+          status: {
+            in: [
+              MachineTaskStatus.CREATED,
+              MachineTaskStatus.ASSIGNED,
+              MachineTaskStatus.IN_PROGRESS,
+            ],
+          },
+        },
+        select: { id: true },
+      })
+      const releasedPickupIds = releasable.map((p) => p.id)
+      if (releasedPickupIds.length > 0) {
+        await tx.pickupTask.updateMany({
+          where: { id: { in: releasedPickupIds } },
+          data: { linkedSupplyRequestId: null },
+        })
+      }
+
+      if (supplyIds.length > 0) {
+        await tx.operatorMachineSupplyRequest.updateMany({
+          where: { id: { in: supplyIds } },
+          data: { status: OperatorMachineSupplyRequestStatus.CANCELLED },
+        })
+      }
+
+      const canceled = await tx.deliveryTask.findUniqueOrThrow({
+        where: { id: taskId },
+        include: deliveryTaskListInclude,
+      })
+      return { canceled, releasedPickupIds }
+    },
+  )
+
+  operatorMovimentPalletWsNotifyDeliveryTaskChange(canceled)
+
+  for (const pickupId of releasedPickupIds) {
+    const pickup = await pickupTaskRepository.findById(pickupId)
+    if (pickup?.machine) {
+      operatorMovimentPalletWsNotifyPickupTaskChange({
+        id: pickup.id,
+        status: pickup.status,
+        typeMovimentPallet: pickup.typeMovimentPallet,
+        machine: pickup.machine,
+      })
+    }
+  }
+
+  const sectorId = current.machine.sectorId
+  if (sectorId) {
+    operatorMovimentPalletWsBroadcastOperatorSupplyRequestCanceled(
+      sectorId,
+      current.machineId,
+    )
+    operatorMovimentPalletWsBroadcastQueueUpdated(
+      sectorId,
+      canceled.typeMovimentPallet,
+    )
+    operatorMovimentPalletWsBroadcastTripSuggestionsUpdated(
+      sectorId,
+      canceled.typeMovimentPallet,
+    )
+  }
+
+  return canceled
 }
 
 export async function getDeliveryTaskById(id: string) {

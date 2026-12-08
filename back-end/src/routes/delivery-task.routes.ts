@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import {
   getDeliveryTaskByIdHandler,
+  postCancelDeliveryTaskBySupply,
   getListDeliveryTasks,
   getPendingSupplyRequests,
   getSectorTransportOperators,
@@ -85,6 +86,16 @@ export async function registerDeliveryTaskRoutes(fastify: FastifyInstance) {
           ],
         },
         postMarkDeliveryTaskPrepared,
+      )
+      router.post(
+        '/:taskId/cancel',
+        {
+          preHandler: [
+            fastify.authenticate,
+            requireMachineReplenishmentRequestRoles(),
+          ],
+        },
+        postCancelDeliveryTaskBySupply,
       )
     },
     { prefix: '/delivery-tasks' },
