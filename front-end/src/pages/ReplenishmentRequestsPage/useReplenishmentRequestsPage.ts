@@ -89,7 +89,8 @@ export function useReplenishmentRequestsPage() {
   const machinesForSelect: MachineListItem[] = machinesQuery.data ?? [];
 
   const [statusFilter, setStatusFilter] = useState('');
-  const [onlyMySector, setOnlyMySector] = useState(!isAdmin);
+  // Abastecedor/líder veem só o próprio setor; admin vê todos.
+  const restrictToOwnSector = !isAdmin;
 
   const listQuery = useQuery({
     queryKey: ['machine-replenishment-requests', statusFilter],
@@ -118,11 +119,11 @@ export function useReplenishmentRequestsPage() {
 
   const visibleRequests = useMemo(() => {
     const rows = listQuery.data ?? [];
-    if (onlyMySector && user?.sectorId) {
+    if (restrictToOwnSector && user?.sectorId) {
       return rows.filter((r) => r.destination.sector.id === user.sectorId);
     }
     return rows;
-  }, [listQuery.data, onlyMySector, user?.sectorId]);
+  }, [listQuery.data, restrictToOwnSector, user?.sectorId]);
 
   const openRequests = useMemo(
     () => visibleRequests.filter(isOpenReplenishmentRequest),
@@ -151,13 +152,9 @@ export function useReplenishmentRequestsPage() {
     setHistoryDates([]);
   }, []);
 
-  // Abastecedor/líder: sempre o próprio setor.
-  // Admin: todos, ou só o setor se «apenas meu setor» estiver marcado.
-  const equipmentSectorId = isAdmin
-    ? onlyMySector && user?.sectorId
-      ? user.sectorId
-      : undefined
-    : (user?.sectorId ?? undefined);
+  const equipmentSectorId = restrictToOwnSector
+    ? (user?.sectorId ?? undefined)
+    : undefined;
 
   const equipmentQuery = useQuery({
     queryKey: [
@@ -410,8 +407,6 @@ export function useReplenishmentRequestsPage() {
     user,
     statusFilter,
     setStatusFilter,
-    onlyMySector,
-    setOnlyMySector,
     listQuery,
     pendingPreparationCount,
     visibleRequests,

@@ -23,27 +23,20 @@ import {
 import { SelectCombobox } from '@/components/ui/select-combobox';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { hasAdminPrivileges } from '@/types/role.types';
 import { cn } from '@/lib/utils';
 
 function OpenRequestsStatusFilters({
   idPrefix,
   className,
   apiReady,
-  userRole,
   statusFilter,
   setStatusFilter,
-  onlyMySector,
-  setOnlyMySector,
 }: {
   idPrefix: string;
   className?: string;
   apiReady: boolean;
-  userRole: string | undefined;
   statusFilter: string;
   setStatusFilter: (value: string) => void;
-  onlyMySector: boolean;
-  setOnlyMySector: (value: boolean) => void;
 }) {
   return (
     <div
@@ -52,7 +45,7 @@ function OpenRequestsStatusFilters({
         className,
       )}
     >
-      <div className="min-w-0 flex-1 space-y-2 sm:min-w-48 sm:flex-none">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 sm:min-w-48 sm:flex-none">
         <Label htmlFor={`${idPrefix}-status-filter`}>Status</Label>
         <SelectCombobox
           id={`${idPrefix}-status-filter`}
@@ -71,30 +64,12 @@ function OpenRequestsStatusFilters({
           ]}
         />
       </div>
-      {hasAdminPrivileges(userRole) ? (
-        <label className="flex cursor-pointer items-center gap-2 pb-0 text-sm text-zinc-700 sm:pb-2">
-          <input
-            type="checkbox"
-            checked={onlyMySector}
-            onChange={(e) => setOnlyMySector(e.target.checked)}
-            className="size-4 rounded border-zinc-300"
-          />
-          Mostrar apenas pedidos do meu setor
-        </label>
-      ) : null}
       <Button
         type="button"
         variant="outline"
-        className="h-10 w-full shrink-0 whitespace-nowrap sm:h-9 sm:w-auto"
-        disabled={
-          !apiReady ||
-          (statusFilter === '' &&
-            (!hasAdminPrivileges(userRole) || onlyMySector))
-        }
-        onClick={() => {
-          setStatusFilter('');
-          setOnlyMySector(true);
-        }}
+        className="h-[var(--control-height,2.5rem)] w-full shrink-0 whitespace-nowrap sm:w-auto"
+        disabled={!apiReady || statusFilter === ''}
+        onClick={() => setStatusFilter('')}
       >
         Limpar filtros
       </Button>
@@ -108,11 +83,8 @@ export function ReplenishmentRequestsPageView(
   const {
     apiReady,
     token,
-    user,
     statusFilter,
     setStatusFilter,
-    onlyMySector,
-    setOnlyMySector,
     listQuery,
     pendingPreparationCount,
     openRequests,
@@ -239,11 +211,8 @@ export function ReplenishmentRequestsPageView(
             idPrefix="rr-desktop"
             className="hidden md:flex md:w-auto"
             apiReady={apiReady}
-            userRole={user?.role}
             statusFilter={statusFilter}
             setStatusFilter={setStatusFilter}
-            onlyMySector={onlyMySector}
-            setOnlyMySector={setOnlyMySector}
           />
           <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-row sm:items-center sm:gap-2">
             <Button
@@ -346,11 +315,8 @@ export function ReplenishmentRequestsPageView(
             idPrefix="rr-mobile"
             className="mb-4 flex md:hidden"
             apiReady={apiReady}
-            userRole={user?.role}
             statusFilter={statusFilter}
             setStatusFilter={setStatusFilter}
-            onlyMySector={onlyMySector}
-            setOnlyMySector={setOnlyMySector}
           />
           <ReplenishmentRequestsTable
             variant="open"
